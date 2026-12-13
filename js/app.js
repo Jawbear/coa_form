@@ -328,7 +328,47 @@
     els.paperSheet.setAttribute('data-orientation', prefs.orientation);
 
     els.dynamicPageStyle.textContent =
-      '@page { size: ' + prefs.paper + ' ' + prefs.orientation + '; margin: 9mm; }';
+      '@page { size: ' + prefs.paper + ' ' + prefs.orientation + '; margin: 0; }';
+  }
+
+  function fitPrintPage(page, content) {
+    const { width, height } = page.getBoundingClientRect();
+    // Find the widest usable text size. Reflow at each trial width so a
+    // wrapped description can use fewer lines before reducing the font.
+    const measure = scale => {
+      content.style.width = (width / scale) + 'px';
+      return content.getBoundingClientRect().height;
+    };
+    let scale = 1;
+    const naturalHeight = measure(scale);
+    if (naturalHeight > height) {
+      let low = height / naturalHeight;
+      let high = 1;
+      for (let i = 0; i < 8; i++) {
+        const mid = (low + high) / 2;
+        if (measure(mid) * mid <= height) low = mid;
+        else high = mid;
+      }
+      scale = low;
+    }
+
+    // Use spare space for writing in the line items. Only the print copy
+    // changes, so blank lines never become new rows in a saved record.
+    const space = height / scale - measure(scale);
+    if (space > 0) {
+      const rows = [...content.querySelectorAll('tbody > tr')];
+      const entries = rows.filter(row => row.querySelector('[data-path^="items."]'));
+      const targets = entries.length ? entries : rows;
+      if (targets.length) {
+        const extra = space / targets.length;
+        const heights = targets.map(row => row.getBoundingClientRect().height);
+        targets.forEach((row, i) => { row.style.height = (heights[i] + extra) + 'px'; });
+      }
+    }
+
+    // Account for fractional table borders and rounding after layout.
+    scale = Math.min(scale, height / content.getBoundingClientRect().height, width / content.scrollWidth);
+    content.style.transform = 'scale(' + scale + ')';
   }
 
   // Measure an independent, printable copy. Native inputs clip long values and
@@ -339,11 +379,16 @@
     const sizes = { A4: [210, 297], letter: [215.9, 279.4], legal: [215.9, 355.6] };
     let [width, height] = sizes[els.paperSizeSelect.value] || sizes.A4;
     if (els.orientationSelect.value === 'landscape') [width, height] = [height, width];
+    const page = document.createElement('div');
+    page.className = 'print-copy';
+    page.classList.toggle('landscape', width > height);
+    page.setAttribute('aria-hidden', 'true');
+    // Keep the inset inside the sheet even with the browser's Margins: None.
+    page.style.width = (width - 18) + 'mm';
+    page.style.height = (height - 18) + 'mm';
     const copy = els.formContainer.cloneNode(true);
     copy.removeAttribute('id');
-    copy.className = 'print-copy';
-    copy.classList.toggle('landscape', width > height);
-    copy.setAttribute('aria-hidden', 'true');
+    copy.className = 'print-content';
     copy.querySelectorAll('.no-print, .row-action-col, .subtable-toolbar').forEach(el => el.remove());
     for (const field of copy.querySelectorAll('.f-input, .f-textarea')) {
       const value = document.createElement('span');
@@ -352,18 +397,9 @@
       value.textContent = field.value || '\u00a0';
       field.replaceWith(value);
     }
-    // Reserve 9 mm on each edge plus room for print rounding and table borders.
-    copy.style.width = (width - 20) + 'mm';
-    document.body.append(copy);
-    const available = (height - 21) * 96 / 25.4;
-    const fit = Math.min(1, available / copy.scrollHeight);
-    // Let very long tables paginate at a readable size instead of clipping rows.
-    copy.style.zoom = fit < 0.70 ? 1 : fit;
-    if (fit >= 0.70 && fit < 1) {
-      // Zoom may round cell borders and line heights to whole pixels.
-      const actual = copy.getBoundingClientRect().height;
-      if (actual > available) copy.style.zoom = fit * (available - 8) / actual;
-    }
+    page.append(copy);
+    document.body.append(page);
+    fitPrintPage(page, copy);
   }
 
   function updateStatusBar(status) {

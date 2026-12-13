@@ -3064,7 +3064,7 @@ tr:hover .row-del-btn,
   }
 
   body:has(.print-copy) .app-shell { display: none !important; }
-  .print-copy { margin: 0 auto; }
+  .print-copy { margin: 9mm auto 0; }
   thead { display: table-header-group; }
   tr { break-inside: avoid; page-break-inside: avoid; }
 }
@@ -3077,9 +3077,15 @@ tr:hover .row-del-btn,
 
 .print-copy {
   display: flow-root;
+  overflow: hidden;
   color: #000;
   background: #fff;
   overflow-wrap: anywhere;
+}
+
+.print-content {
+  display: flow-root;
+  transform-origin: top left;
 }
 
 .print-copy .form-letterhead {

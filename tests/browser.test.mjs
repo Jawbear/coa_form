@@ -254,6 +254,24 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   await page.selectOption('#ownerFilter', other.user_id);
   await wait('[data-load-db]');
   await click('#closeRecordsModalBtn');
+  // Check the actual table bounds, since counting pages alone would also
+  // accept a half-empty page or a clipped signature block.
+  async function printOnePage(label) {
+    await page.evaluate(() => {
+      window.addEventListener('beforeprint', () => {
+        const sheet = document.querySelector('.print-copy');
+        const table = [...sheet.querySelectorAll('table')].at(-1).getBoundingClientRect();
+        const area = sheet.getBoundingClientRect();
+        window.printGaps = [table.left - area.left, area.right - table.right, area.bottom - table.bottom];
+      }, { once: true });
+    });
+    const pdf = (await page.pdf({ preferCSSPageSize: true })).toString('latin1');
+    assert.equal(pdf.match(/\/Type \/Page\b/g)?.length, 1, label);
+    const gaps = await page.evaluate(() => window.printGaps);
+    assert.ok(gaps.every(gap => gap >= -1 && gap < 3), label + ' print gaps in px: ' + gaps);
+    assert.equal(await page.locator('.print-copy').count(), 0);
+    return pdf;
+  }
   for (const id of ['appendix60', 'appendix32', 'appendix61']) {
     await click('#formNav [data-form-id="' + id + '"]');
     await click('#optionsBtn');
@@ -264,12 +282,20 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
       await click('#optionsBtn');
       await page.selectOption('#orientationSelect', orientation);
       await click('#optionsBtn');
-      const pdf = (await page.pdf({ preferCSSPageSize: true })).toString('latin1');
-      assert.equal(pdf.match(/\/Type \/Page\b/g)?.length, 1, id + ' ' + orientation);
+      const pdf = await printOnePage(id + ' ' + orientation);
       const [, w, h] = pdf.match(/\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)\]/);
       const [short, long] = orientation === 'portrait' ? [w, h] : [h, w];
       assert.ok(Math.abs(short - 595) < 2 && Math.abs(long - 842) < 2);
-      assert.equal(await page.locator('.print-copy').count(), 0);
+    }
+    if (id === 'appendix60') {
+      const rows = Array.from({length: 55}, (_, i) => (i + 1) + ',box,Office supplies,2,500');
+      await page.setInputFiles('#importFileInput', {
+        name: 'items.csv', mimeType: 'text/csv',
+        buffer: Buffer.from(['Stock,Unit,Description,Quantity,Unit Cost', ...rows].join('\n')),
+      });
+      await wait('[data-path="items.54.description"]');
+      await printOnePage('55 line items');
+      assert.equal(await page.inputValue('[data-path="items.54.description"]'), 'Office supplies');
     }
   }
   await page.fill('[data-path="poNo"]', 'LAST-EDIT');
