@@ -3155,52 +3155,59 @@ tr:hover .row-del-btn,
     padding: 12mm 14mm !important;
   }
 
-  .form-letterhead {
-    margin-bottom: 10px;
-    padding-bottom: 8px;
-    grid-template-columns: 58px 1fr 58px;
-    column-gap: 10px;
-    min-height: 58px;
-  }
-
-  .form-letterhead-logo {
-    width: 58px;
-    height: 58px;
-    box-shadow: 0 3px 8px rgba(15, 23, 42, 0.12);
-  }
-
-  .form-letterhead-name {
-    font-size: 12pt;
-  }
-
-  /* Disable content-visibility during print so all 2,000+ rows render completely */
-  .coa-table tbody tr {
-    content-visibility: visible !important;
-    contain-intrinsic-size: none !important;
-    background: transparent !important;
-  }
-
-  .f-input,
-  .f-textarea {
-    background: transparent !important;
-    border-color: transparent !important;
-    box-shadow: none !important;
-    padding-left: 2px !important;
-    padding-right: 2px !important;
-  }
-
-  .f-input.line-input {
-    border-bottom: 1px solid #000000 !important;
-  }
-
-  .f-input::placeholder,
-  .f-textarea::placeholder {
-    color: transparent !important;
-  }
-
+  body:has(.print-copy) .app-shell { display: none !important; }
+  .print-copy { margin: 0 auto; }
   thead { display: table-header-group; }
   tr { break-inside: avoid; page-break-inside: avoid; }
 }
+
+/* beforeprint may run while screen styles are still active. Use the same
+   dimensions during measurement and printing. */
+@media screen {
+  .print-copy { position: fixed; top: 0; left: 0; visibility: hidden; pointer-events: none; }
+}
+
+.print-copy {
+  display: flow-root;
+  color: #000;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+
+.print-copy .form-letterhead {
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  grid-template-columns: 54px 1fr 54px;
+  min-height: 54px;
+}
+
+.print-copy .form-letterhead-logo { width: 54px; height: 54px; box-shadow: none; }
+.print-copy .form-letterhead-name { font-size: 12pt; }
+.print-copy .coa-table tbody tr { content-visibility: visible; contain-intrinsic-size: none; }
+.print-copy .coa-table .cell-pad { padding: 3px 5px !important; }
+.print-copy .f-input, .print-copy .f-textarea {
+  display: block;
+  min-height: 1.18em;
+  min-width: 0;
+  padding: 1px 2px;
+  line-height: 1.16;
+  white-space: pre-wrap;
+  overflow: visible;
+  border: none;
+}
+.print-copy .f-input.line-input { border-bottom: 1px solid #000; }
+.print-copy .pr-sig-label { width: calc(100% - 6px); }
+.print-copy .appendix60-form thead tr:first-child td:first-child .field-row { display: block; }
+.print-copy [data-path$=".mfoPap"] { font-size: 8pt; padding-inline: 0; }
+.print-copy .compact-form .field-row { gap: 3px; }
+.print-copy .compact-form .field-row .field-label { font-size: 9pt; }
+.print-copy .compact-form tr:first-child > td:nth-child(2) .field-row { display: block; }
+.print-copy.landscape .compact-form :is(td, th) { padding-block: 1px !important; }
+.print-copy.landscape .compact-form .f-input { padding-block: 0; }
+.print-copy.landscape .compact-form tr:first-child > td:nth-child(2) .field-row { display: flex; }
+.print-copy .check-group { gap: 5px 10px; }
+.print-copy .check-item { min-width: 0; }
+.print-copy .coa-table tr.avoid-break:has(+ .avoid-break) { break-after: avoid; }
 
 /* Purchase Request signature labels: keep colons in one vertical line */
 .pr-sig-label{display:inline-block;width:84px;white-space:nowrap;text-align:left;}

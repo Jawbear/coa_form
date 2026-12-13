@@ -167,7 +167,7 @@
         state.totalAmountWords = hasItems && total > 0 ? amountToPesoWords(total) : '';
       }
       return hasItems
-        ? { type: 'info', text: 'Purchase Order Total: â‚±' + formatMoney(total) }
+        ? { type: 'info', text: 'Purchase Order Total: ₱' + formatMoney(total) }
         : null;
     },
     render(state, autoCalc) {
@@ -363,7 +363,7 @@
         }
       });
       return hasItems
-        ? { type: 'info', text: 'Purchase Request Total Estimated Cost: â‚±' + formatMoney(total) }
+        ? { type: 'info', text: 'Purchase Request Total Estimated Cost: ₱' + formatMoney(total) }
         : null;
     },
     render(state, autoCalc) {
@@ -581,7 +581,7 @@
       }
       return {
         type: 'info',
-        text: 'Ending Balance: ' + formatQty(runningQty) + ' | Moving Avg Unit Cost: â‚±' + formatMoney(runningUnit) + ' | Total Value: â‚±' + formatMoney(runningTotal),
+        text: 'Ending Balance: ' + formatQty(runningQty) + ' | Moving Avg Unit Cost: ₱' + formatMoney(runningUnit) + ' | Total Value: ₱' + formatMoney(runningTotal),
       };
     },
     render(state, autoCalc) {
@@ -853,17 +853,17 @@
           state.toBeReimbursed = formatMoney(net);
           return {
             type: 'info',
-            text: 'Total Spent: â‚±' + formatMoney(totalSpent) + ' | Amount to be Reimbursed: â‚±' + formatMoney(net),
+            text: 'Total Spent: ₱' + formatMoney(totalSpent) + ' | Amount to be Reimbursed: ₱' + formatMoney(net),
           };
         } else if (net < 0) {
           state.toBeReimbursed = '0.00';
           return {
             type: 'warn',
-            text: 'Total Spent: â‚±' + formatMoney(totalSpent) + ' | Unliquidated Balance to Refund: â‚±' + formatMoney(Math.abs(net)),
+            text: 'Total Spent: ₱' + formatMoney(totalSpent) + ' | Unliquidated Balance to Refund: ₱' + formatMoney(Math.abs(net)),
           };
         } else {
           state.toBeReimbursed = '0.00';
-          return { type: 'ok', text: 'Liquidation Balanced (â‚±0.00 remaining).' };
+          return { type: 'ok', text: 'Liquidation Balanced (₱0.00 remaining).' };
         }
       }
       state.toBeReimbursed = '';
@@ -1052,7 +1052,7 @@
       state.endingBalance = hasData ? formatMoney(runningBal) : '';
 
       return hasData
-        ? { type: 'info', text: 'Totals â€” Debit: â‚±' + formatMoney(totalDebit) + ' | Credit: â‚±' + formatMoney(totalCredit) + ' | Ending Balance: â‚±' + formatMoney(runningBal) }
+        ? { type: 'info', text: 'Totals — Debit: ₱' + formatMoney(totalDebit) + ' | Credit: ₱' + formatMoney(totalCredit) + ' | Ending Balance: ₱' + formatMoney(runningBal) }
         : null;
     },
     render(state, autoCalc) {
@@ -1178,11 +1178,11 @@
       if (!hasData) return null;
       const diff = Math.abs(totalDr - totalCr);
       if (diff < 0.005) {
-        return { type: 'ok', text: 'JEV Balanced: Total Debit = Total Credit = â‚±' + formatMoney(totalDr) };
+        return { type: 'ok', text: 'JEV Balanced: Total Debit = Total Credit = ₱' + formatMoney(totalDr) };
       }
       return {
         type: 'warn',
-        text: 'Out of Balance by â‚±' + formatMoney(diff) + ' (Debit: â‚±' + formatMoney(totalDr) + ' vs Credit: â‚±' + formatMoney(totalCr) + ')',
+        text: 'Out of Balance by ₱' + formatMoney(diff) + ' (Debit: ₱' + formatMoney(totalDr) + ' vs Credit: ₱' + formatMoney(totalCr) + ')',
       };
     },
     render(state, autoCalc) {
@@ -1380,15 +1380,15 @@
         if (diff < 0.005) {
           return {
             type: 'ok',
-            text: (hasAmt ? 'Amount Due: â‚±' + formatMoney(amountDue) + ' | ' : '') + 'Box B Accounting Entry Balanced (â‚±' + formatMoney(drTotal) + ')',
+            text: (hasAmt ? 'Amount Due: ₱' + formatMoney(amountDue) + ' | ' : '') + 'Box B Accounting Entry Balanced (₱' + formatMoney(drTotal) + ')',
           };
         }
         return {
           type: 'warn',
-          text: (hasAmt ? 'Amount Due: â‚±' + formatMoney(amountDue) + ' | ' : '') + 'Box B Accounting Entry Out of Balance by â‚±' + formatMoney(diff),
+          text: (hasAmt ? 'Amount Due: ₱' + formatMoney(amountDue) + ' | ' : '') + 'Box B Accounting Entry Out of Balance by ₱' + formatMoney(diff),
         };
       }
-      return hasAmt ? { type: 'info', text: 'Amount Due: â‚±' + formatMoney(amountDue) } : null;
+      return hasAmt ? { type: 'info', text: 'Amount Due: ₱' + formatMoney(amountDue) } : null;
     },
     render(state, autoCalc) {
       const itemsHtml = state.items
@@ -1659,7 +1659,7 @@
       state.endingBalance = hasData ? formatMoney(runningBal) : '';
 
       return hasData
-        ? { type: 'info', text: 'Totals â€” Debit: â‚±' + formatMoney(totalDebit) + ' | Credit: â‚±' + formatMoney(totalCredit) + ' | Ending Balance: â‚±' + formatMoney(runningBal) }
+        ? { type: 'info', text: 'Totals — Debit: ₱' + formatMoney(totalDebit) + ' | Credit: ₱' + formatMoney(totalCredit) + ' | Ending Balance: ₱' + formatMoney(runningBal) }
         : null;
     },
     render(state, autoCalc) {
@@ -1791,7 +1791,7 @@
         ? {
             type: 'ok',
             text:
-              'Report of Checks Issued Grand Total: â‚±' +
+              'Report of Checks Issued Grand Total: ₱' +
               formatMoney(total) +
               ' (' +
               count +

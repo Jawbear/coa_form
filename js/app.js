@@ -350,11 +350,43 @@
     els.paperSheet.setAttribute('data-paper', prefs.paper);
     els.paperSheet.setAttribute('data-orientation', prefs.orientation);
 
-    // margin:0 removes browser date/title/URL headers-footers from the printed PDF.
-    // .paper-sheet padding provides the printable margin instead.
     els.dynamicPageStyle.textContent =
-      '@page { size: ' + prefs.paper + ' ' + prefs.orientation + '; margin: 0; }' +
-      '@media print { body { margin: 0 !important; background: #fff !important; } .paper-sheet, .paper-sheet.appendix61-sheet { margin: 0 auto !important; box-shadow: none !important; border: none !important; padding: 12mm 14mm !important; box-sizing: border-box !important; } }';
+      '@page { size: ' + prefs.paper + ' ' + prefs.orientation + '; margin: 9mm; }';
+  }
+
+  // Measure an independent, printable copy. Native inputs clip long values and
+  // textarea heights on screen do not account for the different print width.
+  function preparePrint() {
+    document.querySelector('.print-copy')?.remove();
+    if (appState.activeFormId === 'dashboard') return;
+    const sizes = { A4: [210, 297], letter: [215.9, 279.4], legal: [215.9, 355.6] };
+    let [width, height] = sizes[els.paperSizeSelect.value] || sizes.A4;
+    if (els.orientationSelect.value === 'landscape') [width, height] = [height, width];
+    const copy = els.formContainer.cloneNode(true);
+    copy.removeAttribute('id');
+    copy.className = 'print-copy';
+    copy.classList.toggle('landscape', width > height);
+    copy.setAttribute('aria-hidden', 'true');
+    copy.querySelectorAll('.no-print, .row-action-col, .subtable-toolbar').forEach(el => el.remove());
+    for (const field of copy.querySelectorAll('.f-input, .f-textarea')) {
+      const value = document.createElement('span');
+      value.className = field.className;
+      value.dataset.path = field.dataset.path;
+      value.textContent = field.value || '\u00a0';
+      field.replaceWith(value);
+    }
+    // Reserve 9 mm on each edge plus room for print rounding and table borders.
+    copy.style.width = (width - 20) + 'mm';
+    document.body.append(copy);
+    const available = (height - 21) * 96 / 25.4;
+    const fit = Math.min(1, available / copy.scrollHeight);
+    // Let very long tables paginate at a readable size instead of clipping rows.
+    copy.style.zoom = fit < 0.70 ? 1 : fit;
+    if (fit >= 0.70 && fit < 1) {
+      // Zoom may round cell borders and line heights to whole pixels.
+      const actual = copy.getBoundingClientRect().height;
+      if (actual > available) copy.style.zoom = fit * (available - 8) / actual;
+    }
   }
 
   function updateStatusBar(status) {
@@ -1361,14 +1393,17 @@
 
     const originalTitle = document.title;
     window.addEventListener('beforeprint', () => {
+      preparePrint();
       // Blank title prevents the browser from printing date/title in the PDF header.
       document.title = ' ';
     });
     window.addEventListener('afterprint', () => {
+      document.querySelector('.print-copy')?.remove();
       document.title = originalTitle;
     });
 
     els.printPdfBtn.addEventListener('click', () => {
+      if (!requireOpenForm()) return;
       appState.lockedByForm[appState.activeFormId] = true;
       persistStates();
       resizeAllTextareas();

@@ -297,7 +297,7 @@
     let boxAItems;
     if (matchedPo && Array.isArray(matchedPo.items) && matchedPo.items.length >= 5) {
       boxAItems = matchedPo.items.map((it) => ({
-        particulars: it.description + ' (' + it.quantity + ' ' + it.unit + ' @ â‚±' + Number(it.unitCost).toLocaleString('en-US') + ')',
+        particulars: it.description + ' (' + it.quantity + ' ' + it.unit + ' @ ₱' + Number(it.unitCost).toLocaleString('en-US') + ')',
         rc: row.rc,
         mfoPap: row.mfoPap,
         amount: String(Number(it.quantity) * Number(it.unitCost)),
@@ -305,11 +305,11 @@
     } else {
       const parts = splitFiveAmounts(row.amount);
       const labels = [
-        row.nature + ' â€” Tranche / Personnel Group A (Check #' + row.checkNo + ')',
-        row.nature + ' â€” Tranche / Personnel Group B',
-        row.nature + ' â€” Tranche / Personnel Group C',
-        row.nature + ' â€” Statutory / Supplemental Allocation',
-        row.nature + ' â€” Final Adjustment & Clearance (ORS ' + row.orsBursNo + ')',
+        row.nature + ' — Tranche / Personnel Group A (Check #' + row.checkNo + ')',
+        row.nature + ' — Tranche / Personnel Group B',
+        row.nature + ' — Tranche / Personnel Group C',
+        row.nature + ' — Statutory / Supplemental Allocation',
+        row.nature + ' — Final Adjustment & Clearance (ORS ' + row.orsBursNo + ')',
       ];
       boxAItems = parts.map((amt, i) => ({
         particulars: labels[i],
@@ -336,7 +336,7 @@
       orsBursNo: row.orsBursNo,
       address: row.address,
       items: boxAItems,
-      supervisorInfo: 'CARLOS A. REYES â€” Administrative Officer IV',
+      supervisorInfo: 'CARLOS A. REYES — Administrative Officer IV',
       accountingRows: [
         { accountTitle: row.accountTitle, uacsCode: row.uacsCode, debit: row.amount, credit: '' },
         { accountTitle: 'Cash - Modified Disbursement System (MDS), Regular', uacsCode: '10104040-00', debit: '', credit: row.amount },
@@ -358,7 +358,7 @@
       ePrintedName: row.payee,
       jevNo: '2026-06-' + jevSeq,
       jevDate: row.date,
-      officialReceiptInfo: 'RCI Report No. 2026-06-06 â€¢ Check #' + row.checkNo + ' dtd ' + row.date,
+      officialReceiptInfo: 'RCI Report No. 2026-06-06 • Check #' + row.checkNo + ' dtd ' + row.date,
     };
   }
 
@@ -381,11 +381,11 @@
       prDate: '05/12/2026',
       officeSection: 'Human Resource Management Division',
       rcc: '10-001-01',
-      purpose: 'Service Rings for Retirees (CY 2026 Loyalty & Retirement Awardees) â€” PO#26-05-265A / Ck#1004.',
+      purpose: 'Service Rings for Retirees (CY 2026 Loyalty & Retirement Awardees) — PO#26-05-265A / Ck#1004.',
       items: [
-        { stockProperty: 'AW-2026-01', unit: 'pc', description: '14K Gold-Plated Service Ring â€” 25-Year Retiree Awardees', quantity: '6', unitCost: '4800', amount: '' },
-        { stockProperty: 'AW-2026-02', unit: 'pc', description: '14K Gold-Plated Service Ring â€” 20-Year Retiree Awardees', quantity: '8', unitCost: '4500', amount: '' },
-        { stockProperty: 'AW-2026-03', unit: 'pc', description: '14K Gold-Plated Service Ring â€” 15-Year Retiree Awardees', quantity: '6', unitCost: '3500', amount: '' },
+        { stockProperty: 'AW-2026-01', unit: 'pc', description: '14K Gold-Plated Service Ring — 25-Year Retiree Awardees', quantity: '6', unitCost: '4800', amount: '' },
+        { stockProperty: 'AW-2026-02', unit: 'pc', description: '14K Gold-Plated Service Ring — 20-Year Retiree Awardees', quantity: '8', unitCost: '4500', amount: '' },
+        { stockProperty: 'AW-2026-03', unit: 'pc', description: '14K Gold-Plated Service Ring — 15-Year Retiree Awardees', quantity: '6', unitCost: '3500', amount: '' },
         { stockProperty: 'AW-2026-04', unit: 'set', description: 'Custom Laser Seal Engraving & Velvet Presentation Cases', quantity: '20', unitCost: '160', amount: '' },
         { stockProperty: 'SVC-2026-04', unit: 'lot', description: 'Insured Courier Delivery & Assay Certification (PO#26-05-265A)', quantity: '1', unitCost: '2000', amount: '' },
       ],
@@ -577,7 +577,7 @@
       officialName: 'ENGR. ROBERTO L. MENDOZA',
       officialDesignation: 'University President / Authorized Official',
       fundCluster: FUND_CLUSTER,
-      fundsAvailable: 'â‚±' + Number(p.amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+      fundsAvailable: '₱' + Number(p.amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
       accountantName: 'ELENA R. VILLANUEVA, CPA',
       orsBursNo: p.orsBursNo,
       orsBursDate: p.orsBursDate,
@@ -642,9 +642,9 @@
   function buildFeaturedDvSample() {
     const base = buildDvSample(RCI_CHECKS[3], 3);
     base.items = [
-      { particulars: '14K Gold-Plated Service Rings â€” 25-Year Retiree Awardees (6 pcs @ â‚±4,800)', rc: '10-001-01', mfoPap: '310100100001000', amount: '28800' },
-      { particulars: '14K Gold-Plated Service Rings â€” 20-Year Retiree Awardees (8 pcs @ â‚±4,500)', rc: '10-001-01', mfoPap: '310100100001000', amount: '36000' },
-      { particulars: '14K Gold-Plated Service Rings â€” 15-Year Retiree Awardees (6 pcs @ â‚±3,500)', rc: '10-001-01', mfoPap: '310100100001000', amount: '21000' },
+      { particulars: '14K Gold-Plated Service Rings — 25-Year Retiree Awardees (6 pcs @ ₱4,800)', rc: '10-001-01', mfoPap: '310100100001000', amount: '28800' },
+      { particulars: '14K Gold-Plated Service Rings — 20-Year Retiree Awardees (8 pcs @ ₱4,500)', rc: '10-001-01', mfoPap: '310100100001000', amount: '36000' },
+      { particulars: '14K Gold-Plated Service Rings — 15-Year Retiree Awardees (6 pcs @ ₱3,500)', rc: '10-001-01', mfoPap: '310100100001000', amount: '21000' },
       { particulars: 'Custom Laser Seal Engraving & Velvet Presentation Cases (20 sets)', rc: '10-001-01', mfoPap: '310100100001000', amount: '3200' },
       { particulars: 'Insured Courier Delivery & Assay Certification (PO#26-05-265A / Ck#1004)', rc: '10-001-01', mfoPap: '310100100001000', amount: '2000' },
     ];
@@ -654,7 +654,7 @@
   function buildJevSample(jevNo, date, subsetChecks) {
     const rows = subsetChecks.map((r) => ({
       rc: r.rc,
-      accountsExplanation: r.accountTitle + ' (Ck#' + r.checkNo + ' ' + r.payee + ' â€” ' + r.nature + ')',
+      accountsExplanation: r.accountTitle + ' (Ck#' + r.checkNo + ' ' + r.payee + ' — ' + r.nature + ')',
       uacsCode: r.uacsCode || '20201010-00',
       debit: r.amount,
       credit: '',
@@ -664,7 +664,7 @@
       const third = Number(subsetChecks[2].amount);
       rows.push({
         rc: '10-001-01',
-        accountsExplanation: 'Cash - Modified Disbursement System (MDS), Regular (Checks #' + subsetChecks[0].checkNo + 'â€“#' + subsetChecks[1].checkNo + ')',
+        accountsExplanation: 'Cash - Modified Disbursement System (MDS), Regular (Checks #' + subsetChecks[0].checkNo + '–#' + subsetChecks[1].checkNo + ')',
         uacsCode: '10104040-00',
         debit: '',
         credit: String(firstTwo),
@@ -682,7 +682,7 @@
       const lastCk = subsetChecks[subsetChecks.length - 1].checkNo;
       rows.push({
         rc: '10-001-01',
-        accountsExplanation: 'Cash - Modified Disbursement System (MDS), Regular (Checks #' + firstCk + 'â€“#' + lastCk + ')',
+        accountsExplanation: 'Cash - Modified Disbursement System (MDS), Regular (Checks #' + firstCk + '–#' + lastCk + ')',
         uacsCode: '10104040-00',
         debit: '',
         credit: String(total),
@@ -738,11 +738,11 @@
       accountTitle: 'Other Supplies and Materials Expenses',
       uacsCode: '50203990-00',
       items: [
-        { date: '06/05/2026', particulars: 'Suarez Sister Metal Arts â€” PO#26-05-265A Service Ring for Retirees', ref: 'Ck#1004', debit: '91000', credit: '', balance: '' },
-        { date: '06/13/2026', particulars: 'Bora bora Resort â€” PO#26-03-102 Catering Services', ref: 'Ck#1006', debit: '104400', credit: '', balance: '' },
-        { date: '06/13/2026', particulars: 'U and I Catering Services â€” PO#26-05-263 TESDA Visit', ref: 'Ck#1008', debit: '2000', credit: '', balance: '' },
-        { date: '06/13/2026', particulars: "U and I Catering Services â€” PO#26-03-107 2026 Women's Month", ref: 'Ck#1009', debit: '4300', credit: '', balance: '' },
-        { date: '06/18/2026', particulars: "U and I Catering Services â€” PO#26-03-106 2026 Women's Month", ref: 'Ck#1014', debit: '42800', credit: '', balance: '' },
+        { date: '06/05/2026', particulars: 'Suarez Sister Metal Arts — PO#26-05-265A Service Ring for Retirees', ref: 'Ck#1004', debit: '91000', credit: '', balance: '' },
+        { date: '06/13/2026', particulars: 'Bora bora Resort — PO#26-03-102 Catering Services', ref: 'Ck#1006', debit: '104400', credit: '', balance: '' },
+        { date: '06/13/2026', particulars: 'U and I Catering Services — PO#26-05-263 TESDA Visit', ref: 'Ck#1008', debit: '2000', credit: '', balance: '' },
+        { date: '06/13/2026', particulars: "U and I Catering Services — PO#26-03-107 2026 Women's Month", ref: 'Ck#1009', debit: '4300', credit: '', balance: '' },
+        { date: '06/18/2026', particulars: "U and I Catering Services — PO#26-03-106 2026 Women's Month", ref: 'Ck#1014', debit: '42800', credit: '', balance: '' },
       ],
     },
 

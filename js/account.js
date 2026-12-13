@@ -183,12 +183,13 @@
       global.location.reload();
     }
 
-    signOut.onclick = async () => {
-      signOut.disabled = true;
+    const logout = document.getElementById('logoutBtn');
+    logout.onclick = signOut.onclick = async () => {
+      logout.disabled = signOut.disabled = true;
       try {
         if (cloud.flush && !(await cloud.flush()) &&
             !confirm('Some changes have not reached Supabase. Sign out and discard those changes?')) {
-          signOut.disabled = false;
+          logout.disabled = signOut.disabled = false;
           return;
         }
         const { error } = await cloud.auth.signOut({ scope: 'local' });
@@ -198,7 +199,8 @@
         const message = document.getElementById('accountError');
         message.textContent = 'Could not sign out. Check your connection and try again.';
         message.hidden = false;
-        signOut.disabled = false;
+        if (!dialog.open) dialog.showModal();
+        logout.disabled = signOut.disabled = false;
       }
     };
 

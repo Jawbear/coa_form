@@ -237,6 +237,29 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   await page.selectOption('#ownerFilter', other.user_id);
   await wait('[data-load-db]');
   await click('#closeRecordsModalBtn');
+  for (const id of ['appendix60', 'appendix32', 'appendix61']) {
+    await click('#formNav [data-form-id="' + id + '"]');
+    await page.selectOption('#paperSizeSelect', 'A4');
+    await click('#loadSampleBtn');
+    await page.evaluate(() => document.fonts.ready);
+    for (const orientation of ['landscape', 'portrait']) {
+      await page.selectOption('#orientationSelect', orientation);
+      const pdf = (await page.pdf({ preferCSSPageSize: true })).toString('latin1');
+      assert.equal(pdf.match(/\/Type \/Page\b/g)?.length, 1, id + ' ' + orientation);
+      const [, w, h] = pdf.match(/\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)\]/);
+      const [short, long] = orientation === 'portrait' ? [w, h] : [h, w];
+      assert.ok(Math.abs(short - 595) < 2 && Math.abs(long - 842) < 2);
+      assert.equal(await page.locator('.print-copy').count(), 0);
+    }
+  }
+  await page.fill('[data-path="poNo"]', 'LAST-EDIT');
+  await click('#logoutBtn');
+  await wait('#loginSubmit:enabled');
+  assert.equal(workspace.draft.statesByForm.appendix61.poNo, 'LAST-EDIT');
+  await page.fill('[name="email"]', user.email);
+  await page.fill('[name="password"]', 'fixture');
+  await click('#loginSubmit');
+  await wait('#dbStatusBadge:has-text("Admin")');
   invalidSession = true;
   await page.reload();
   await wait('#loginError');

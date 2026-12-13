@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png" />
   <link rel="icon" type="image/png" sizes="48x48" href="icons/icon-48.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
-  <link rel="stylesheet" href="css/styles.css?v=20261213-roles" />
+  <link rel="stylesheet" href="css/styles.css?v=20261213-print" />
   <link rel="stylesheet" href="css/login.css?v=2" />
   <style id="dynamic-page-style"></style>
 </head>
@@ -141,6 +141,12 @@
           </div>
           <button type="button" class="save-indicator" id="saveIndicator" disabled aria-live="polite">Loading draft…</button>
           <button type="button" class="db-badge db-supabase" id="dbStatusBadge" title="Manage account and sign out">Supabase</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="logoutBtn" title="Save your draft and sign out">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/>
+            </svg>
+            Logout
+          </button>
           <span class="lock-pill" id="pdfLockBadge" hidden>PDF Locked (Read-Only)</span>
         </div>
 
@@ -259,13 +265,13 @@
   </template>
 
   <script src="js/utils.js?v=20261210d"></script>
-  <script src="js/forms.js?v=20261210u"></script>
-  <script src="js/sample-data.js?v=20261210u"></script>
+  <script src="js/forms.js?v=20261213-print"></script>
+  <script src="js/sample-data.js?v=20261213-print"></script>
   <script src="js/config.js?v=20261213-login"></script>
   <script src="node_modules/@supabase/supabase-js/dist/umd/supabase.js"></script>
   <script src="js/cloud.js?v=20261213-roles"></script>
-  <script src="js/account.js?v=20261213-roles-portal"></script>
-  <script src="js/app.js?v=20261213-roles-portal"></script>
+  <script src="js/account.js?v=20261213-print"></script>
+  <script src="js/app.js?v=20261213-print"></script>
 </body>
 </html>
 
