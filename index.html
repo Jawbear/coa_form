@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png" />
   <link rel="icon" type="image/png" sizes="48x48" href="icons/icon-48.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
-  <link rel="stylesheet" href="css/styles.css?v=20261214-pay" />
+  <link rel="stylesheet" href="css/styles.css?v=20261214-nine" />
   <link rel="stylesheet" href="css/login.css?v=2" />
   <style id="dynamic-page-style"></style>
 </head>
@@ -81,7 +81,9 @@
           <span class="nav-appx" id="recordsCount">0</span>
         </button>
         <div class="sidebar-section-label">Forms</div>
+        <input type="search" id="formSearch" aria-label="Search forms" placeholder="Search forms (PR, DV, Ledger)" autocomplete="off" />
         <div id="formLinks"></div>
+        <div id="formSearchEmpty" role="status" hidden>No matching forms</div>
       </nav>
 
       <div class="sidebar-search no-print">
@@ -243,13 +245,13 @@
   </template>
 
   <script src="js/utils.js?v=20261210d"></script>
-  <script src="js/forms.js?v=20261213-nav"></script>
-  <script src="js/sample-data.js?v=20261213-nav"></script>
+  <script src="js/forms.js?v=20261214-nine"></script>
+  <script src="js/sample-data.js?v=20261214-nine"></script>
   <script src="js/config.js?v=20261213-login"></script>
   <script src="node_modules/@supabase/supabase-js/dist/umd/supabase.js"></script>
-  <script src="js/cloud.js?v=20261214-pay"></script>
-  <script src="js/account.js?v=20261213-nav"></script>
-  <script src="js/app.js?v=20261214-pay"></script>
+  <script src="js/cloud.js?v=20261214-nine"></script>
+  <script src="js/account.js?v=20261214-nine"></script>
+  <script src="js/app.js?v=20261214-nine"></script>
 </body>
 </html>
 

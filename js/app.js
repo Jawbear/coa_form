@@ -4,9 +4,8 @@
   const cloud = await global.setupAccount();
   if (!cloud) return;
 
-  const KEPT_FORM_IDS = ['appendix61', 'appendix60', 'appendix32'];
-  const DASHBOARD_FORM_IDS = KEPT_FORM_IDS;
-  const formsList = (global.GAM_FORMS || []).filter((f) => KEPT_FORM_IDS.indexOf(f.id) !== -1);
+  const formsList = global.GAM_FORMS;
+  const FORM_IDS = formsList.map(form => form.id);
   const sampleMap = global.GAM_SAMPLE_DATA || {};
   const sampleSets = global.GAM_SAMPLE_SETS || {};
   const sampleCursorByForm = {};
@@ -95,7 +94,7 @@
       appState.statesByForm = draft.statesByForm || {};
       appState.loadedRecordByForm = draft.loadedRecordByForm || {};
       if (!cloud.isAdmin) {
-        for (const id of KEPT_FORM_IDS) {
+        for (const id of FORM_IDS) {
           if (editingAnotherOwner(id)) {
             delete appState.loadedRecordByForm[id];
             delete appState.statesByForm[id];
@@ -293,7 +292,7 @@
     if (!links.childElementCount) {
       links.innerHTML = formsList.map(form =>
         '<button type="button" class="nav-item" data-form-id="' + form.id + '">' +
-        '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h4"/></svg>' +
+        '<span class="form-icon" aria-hidden="true">' + getFormVisual(form.id).icon + '</span>' +
         '<span class="nav-item-title">' + esc(form.title) + '</span>' +
         '<span class="nav-appx" title="' + esc(form.appendix) + '">' + esc(form.appendix.replace('Appendix ', '')) + '</span>' +
         '</button>').join('');
@@ -372,6 +371,37 @@
     content.style.transform = 'scale(' + scale + ')';
   }
 
+  const stampDate = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric',
+    hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true,
+  });
+  const controlDate = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit',
+  });
+
+  // A restored draft can have an old status. Only mark an active saved record.
+  function syncPaidWatermark(sheet = els.paperSheet) {
+    const form = appState.activeFormId;
+    const id = appState.loadedRecordByForm[form]?.id;
+    const record = id && appState.dbRecords.find(row => row.id === id && row.form_id === form);
+    sheet.querySelector('.paid-watermark')?.remove();
+    if (!record || cloud.paymentStatus(record.data) !== 'Paid') {
+      return;
+    }
+    const paid = new Date(cloud.paidAt(record));
+    const created = record.created_at ? new Date(record.created_at) : paid;
+    const day = controlDate.format(created).replaceAll('-', '');
+    const code = 'CTRL-' + form.replace(/^appendix/, '') + '-' + day + '-' + String(id).padStart(4, '0');
+    const stamp = document.createElement('span');
+    stamp.className = 'paid-watermark';
+    const title = document.createElement('strong');
+    title.textContent = 'PAID';
+    const meta = document.createElement('small');
+    meta.textContent = code + ' • ' + stampDate.format(paid);
+    stamp.append(title, meta);
+    sheet.append(stamp);
+  }
+
   // Measure an independent, printable copy. Native inputs clip long values and
   // textarea heights on screen do not account for the different print width.
   function preparePrint() {
@@ -401,6 +431,7 @@
     page.append(copy);
     document.body.append(page);
     fitPrintPage(page, copy);
+    syncPaidWatermark(page);
   }
 
   function updateStatusBar(status) {
@@ -470,7 +501,7 @@
 
   function syncLinkedRefs(sourceFormId, sourceState) {
     // Never propagate references between different people's forms.
-    if (KEPT_FORM_IDS.some(editingAnotherOwner)) {
+    if (FORM_IDS.some(editingAnotherOwner)) {
       persistStates();
       return;
     }
@@ -532,6 +563,7 @@
   }
 
   function renderDashboard() {
+    syncPaidWatermark();
     els.paperSheet.classList.add('dashboard-mode');
     els.toolbarAppendix.textContent = 'Overview';
     els.toolbarTitle.textContent = 'Dashboard';
@@ -547,31 +579,15 @@
   }
 
   const FORM_VISUALS = {
-    appendix61: {
-      accent: 'blue',
-      desc: 'Issue purchase orders with supplier details, itemized costs, and signatories.',
-      icon:
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' +
-        '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/>' +
-        '<path d="M14 3v5h5"/><path d="M9 12h6"/><path d="M9 16h6"/></svg>',
-    },
-    appendix60: {
-      accent: 'violet',
-      desc: 'Prepare purchase requests with item specifications, quantities, and estimated costs.',
-      icon:
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' +
-        '<path d="M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1z"/>' +
-        '<path d="M8 6H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-2"/>' +
-        '<path d="M8 12h8"/><path d="M8 16h5"/></svg>',
-    },
-    appendix32: {
-      accent: 'emerald',
-      desc: 'Process disbursement vouchers with payee details, accounting entries, and approvals.',
-      icon:
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' +
-        '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/>' +
-        '<path d="M2.5 10h19"/><path d="M6 15h4"/></svg>',
-    },
+    appendix32: { code: 'DV', icon: '💳', accent: 'emerald', desc: 'Record payees, disbursements, accounting entries and approvals.' },
+    appendix36: { code: 'JEV', icon: '📑', accent: 'violet', desc: 'Enter journal entries and check that debits and credits balance.' },
+    appendix60: { code: 'PR', icon: '📝', accent: 'violet', desc: 'Request items with specifications, quantities and estimated costs.' },
+    appendix61: { code: 'PO', icon: '📦', accent: 'blue', desc: 'Issue orders with supplier details, itemized costs and delivery terms.' },
+    appendix44: { code: 'LR', icon: '📊', accent: 'emerald', desc: 'Reconcile cash advances against expenses, refunds and reimbursements.' },
+    appendix58: { code: 'SC', icon: '📋', accent: 'blue', desc: 'Track quantities received, issued and remaining in stock.' },
+    appendix57: { code: 'SLC', icon: '📈', accent: 'emerald', desc: 'Calculate the quantity, unit cost and value of supplies on hand.' },
+    appendix5: { code: 'GL', icon: '📚', accent: 'blue', desc: 'Review debits, credits and running balances by account.' },
+    appendix6: { code: 'SL', icon: '🗂️', accent: 'violet', desc: 'Track individual account balances and transaction references.' },
   };
 
   function getFormVisual(id) {
@@ -614,11 +630,10 @@
   }
 
   function buildDashboardHtml() {
-    const visibleForms = formsList.filter((f) => DASHBOARD_FORM_IDS.indexOf(f.id) !== -1);
     const recordCount = appState.dbRecords.length;
     const paid = appState.dbRecords.filter(rec => cloud.paymentStatus(rec.data) === 'Paid').length;
 
-    const cards = visibleForms
+    const cards = formsList
       .map((form) => {
         const visual = getFormVisual(form.id);
         const safeTitle = esc(form.title);
@@ -699,7 +714,7 @@
       '<h2 class="dash-main-title">Document Dashboard</h2>' +
       '<p class="dash-subtitle">' + esc(greeting) + ' — everything you need to prepare, review, and print official COA forms.</p>' +
       '<div class="dash-stats">' +
-      dashStat('Active forms', visibleForms.length, 'blue', 'Focused set', STAT_ICONS.forms) +
+      dashStat('Active forms', formsList.length, 'blue', 'Focused set', STAT_ICONS.forms) +
       dashStat('Saved records', recordCount, 'violet', cloud.isAdmin ? 'All accounts' : 'My records', STAT_ICONS.records) +
       dashStat('Paid', paid, 'emerald', 'View records →', STAT_ICONS.paid, 'Paid') +
       dashStat('Unpaid', recordCount - paid, 'amber', 'View records →', STAT_ICONS.unpaid, 'Unpaid') +
@@ -707,7 +722,7 @@
       '</section>' +
       '<div class="dash-section-head">' +
       '<h3>Available Forms</h3>' +
-      '<span>' + visibleForms.length + ' official documents</span>' +
+      '<span>' + formsList.length + ' official documents</span>' +
       '</div>' +
       '<div class="dash-grid">' + cards + '</div>' +
       recentHtml +
@@ -796,6 +811,7 @@
 
     els.paperSheet.classList.toggle('appendix61-sheet', def.id === 'appendix61');
     els.formContainer.innerHTML = buildFormLetterhead() + def.render(state, appState.autoCalc);
+    syncPaidWatermark();
     updateStatusBar(status);
     resizeAllTextareas();
     applyPdfLockState();
@@ -914,12 +930,13 @@
 
   function suggestRecordLabel(def, state) {
     const ref =
+      state.serialNo ||
       state.reportNo ||
       state.poNo ||
       state.prNo ||
       state.dvNo ||
       state.jevNo ||
-      state.serialNo ||
+      state.slCode ||
       state.uacsCode ||
       state.glCode ||
       state.itemCode ||
@@ -953,6 +970,7 @@
     appState.dbDeletedRecords = records.filter((row) => row.deleted_at);
     updateRecordsBadge();
     if (appState.activeFormId === 'dashboard') renderDashboard();
+    else syncPaidWatermark();
   }
 
   function applyDbChange(row, purged = false) {
@@ -1009,6 +1027,7 @@
     appState.loadedRecordByForm[def.id] = { id: rec.id, label: rec.record_label, ownerId: rec.owner_id };
     appState.lockedByForm[def.id] = false;
     appState.activeFormId = def.id;
+    applyDbChange(rec);
     syncLinkedRefs(def.id, appState.statesByForm[def.id]);
     persistStates();
     renderActiveForm();
@@ -1098,6 +1117,7 @@
 
     const res = await cloud.insert(cloud.record(def, { ...state, paymentStatus: 'Unpaid' }, label));
     state.paymentStatus = 'Unpaid';
+    state.paidAt = null;
     applyDbChange(res);
     appState.loadedRecordByForm[def.id] = { id: res.id, label, ownerId: cloud.userId };
     syncLinkedRefs(def.id, state);
@@ -1119,6 +1139,7 @@
 
     const row = await cloud.update(loaded.id, cloud.record(def, state, label || loaded.label));
     state.paymentStatus = cloud.paymentStatus(row.data);
+    state.paidAt = cloud.paidAt(row);
     applyDbChange(row);
     loaded.label = label || loaded.label;
     syncLinkedRefs(def.id, state);
@@ -1133,7 +1154,7 @@
       els.ownerFilter.value, els.paymentFilter.value).map((r) => r.form_id);
 
     const counts = {};
-    KEPT_FORM_IDS.forEach((id) => { counts[id] = 0; });
+    FORM_IDS.forEach((id) => { counts[id] = 0; });
     source.forEach((fid) => {
       if (fid in counts) counts[fid]++;
     });
@@ -1273,6 +1294,27 @@
   }
 
   function bindEvents() {
+    const search = document.getElementById('formSearch');
+    search.addEventListener('input', () => {
+      const term = search.value.trim().toLowerCase();
+      const matches = formsList.filter(form =>
+        getFormVisual(form.id).code.toLowerCase() === term ||
+        (form.title + ' ' + form.appendix).toLowerCase().includes(term)
+      );
+      els.formNav.querySelectorAll('#formLinks button').forEach(button => {
+        button.hidden = !matches.some(form => form.id === button.dataset.formId);
+      });
+      document.getElementById('formSearchEmpty').hidden = matches.length > 0;
+    });
+    search.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && search.value) {
+        event.preventDefault();
+        event.stopPropagation();
+        search.value = '';
+        search.dispatchEvent(new Event('input'));
+      }
+    });
+
     els.formNav.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-form-id]');
       if (!btn) return;
@@ -1540,9 +1582,15 @@
 
     function detectFormIdFromData(obj) {
       if (!obj || typeof obj !== 'object') return null;
+      if ('serialNo' in obj || 'cashAdvanceAmount' in obj) return 'appendix44';
+      if ('stockNo' in obj) return 'appendix58';
+      if ('itemCode' in obj) return 'appendix57';
+      if ('slCode' in obj || 'accountOf' in obj) return 'appendix6';
+      if ('accountTitle' in obj || 'uacsCode' in obj) return 'appendix5';
       if (obj.poNo || obj.supplier) return 'appendix61';
       if (obj.prNo || obj.officeSection) return 'appendix60';
-      if (obj.dvNo || obj.payee || obj.accountingRows) return 'appendix32';
+      if ('dvNo' in obj || obj.payee || obj.accountingRows) return 'appendix32';
+      if ('jevNo' in obj || obj.items?.some(row => row?.accountsExplanation)) return 'appendix36';
 
       return null;
     }
@@ -1553,7 +1601,7 @@
         formId: row.form_id,
         label: row.record_label,
         savedAt: row.record_date || row.updated_at,
-        data: row.data,
+        data: { ...row.data, paidAt: cloud.paidAt(row) },
       }));
 
       const payload = {
@@ -1846,6 +1894,7 @@
         const form = updated.form_id;
         if (appState.loadedRecordByForm[form]?.id === updated.id && appState.statesByForm[form]) {
           appState.statesByForm[form].paymentStatus = next;
+          appState.statesByForm[form].paidAt = cloud.paidAt(updated);
           persistStates();
         }
         showToast('Record #' + updated.id + ' marked ' + next + '.', 'ok');

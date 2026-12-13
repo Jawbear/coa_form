@@ -23,6 +23,7 @@ test('records are private and only trashed records can be purged', async (t) => 
   await db.exec(await readFile('supabase/migrations/202612130001_form_records.sql', 'utf8'));
   await db.exec(await readFile('supabase/migrations/202612130002_workspaces.sql', 'utf8'));
   await db.exec(await readFile('supabase/migrations/202612130003_roles.sql', 'utf8'));
+  await db.exec(await readFile('supabase/migrations/202612140004_forms.sql', 'utf8'));
   await db.exec('set role anon');
   await assert.rejects(db.query('select * from gam_accounts()'), /permission denied/);
   await assert.rejects(db.query('select * from form_records'), /permission denied/);
@@ -35,6 +36,12 @@ test('records are private and only trashed records can be purged', async (t) => 
   await assert.rejects(db.query(`update form_workspaces set owner_id = '${b}'`), /row-level security/);
   const insert = `insert into form_records (form_id, appendix, form_title, record_label, form_data)
     values ('appendix61', 'Appendix 61', 'Purchase Order', 'Test', '{"items":[{"quantity":5}]}') returning *`;
+  await db.exec('begin');
+  for (const n of [32, 36, 60, 61, 44, 58, 57, 5, 6]) {
+    await db.query(insert.replace('appendix61', 'appendix' + n));
+  }
+  await db.exec('rollback');
+  await assert.rejects(db.query(insert.replace('appendix61', 'unknown')), /form_records_form_id_check/);
   const row = (await db.query(insert)).rows[0];
   assert.equal(row.owner_id, a);
   assert.equal(row.form_data.items[0].quantity, 5);

@@ -1,6 +1,6 @@
 # COA Forms Portal · COA forms with Supabase
 
-Edit, calculate, print and save Purchase Orders (Appendix 61), Purchase Requests (Appendix 60) and Disbursement Vouchers (Appendix 32). The main site is static HTML, CSS and JavaScript. It uses Supabase Auth and PostgreSQL directly from the browser.
+Search, edit, calculate, print and save nine forms. Search by title, appendix number or abbreviation (DV, JEV, PR, PO, LR, SC, SLC, GL, SL). The main site is static HTML, CSS and JavaScript. It uses Supabase Auth and PostgreSQL directly from the browser.
 
 ## Run the app
 
@@ -16,7 +16,7 @@ Open `dist/index.html` in Chrome or serve the `dist` directory with a static web
 ## Connect a new project
 
 1. [Create a Supabase project](https://supabase.com/dashboard/new). Keep its database password private.
-2. In **SQL Editor → New query**, run the migrations once in order for [records](supabase/migrations/202612130001_form_records.sql), [workspaces](supabase/migrations/202612130002_workspaces.sql) and [roles](supabase/migrations/202612130003_roles.sql). Keep the Data API enabled for the public schema.
+2. In **SQL Editor → New query**, run the migrations once in order for [records](supabase/migrations/202612130001_form_records.sql), [workspaces](supabase/migrations/202612130002_workspaces.sql), [roles](supabase/migrations/202612130003_roles.sql) and [additional forms](supabase/migrations/202612140004_forms.sql). Keep the Data API enabled for the public schema.
 3. In **Authentication → Users → Add user**, create a confirmed email and password login for each person. Disable public sign-ups in Supabase Auth if access should be invitation-only.
 4. Configure [js/config.js](js/config.js) with your project's URL and publishable key before building. Sign in with your Supabase Auth user on the first screen.
 5. Open a form, fill it in and choose **Save to DB → Save as New**. Reload and open **Records** to verify the saved form. Select the **Supabase** badge to sign out.
@@ -41,7 +41,7 @@ Check that the query returned the expected UID. Sign in to the portal and open *
 
 ## Data and backups
 
-- Payment status is tracked per saved record. New records and older records with no status start as **Unpaid**. Open **Records**, choose **Paid** or **Unpaid** beside the record and confirm. This updates `form_records.form_data.paymentStatus` in Supabase. It does not send money or change the printed document.
+- Payment status is tracked per saved record. New records and older records with no status start as **Unpaid**. Open **Records**, choose **Paid** or **Unpaid** beside the record and confirm. This updates `form_records.form_data.paymentStatus` in Supabase without sending money. Paid records show a **PAID** watermark on screen and in new prints and PDFs. Changing back to **Unpaid** removes it from the form and future prints.
 - The **Paid** and **Unpaid** dashboard counts open filtered lists. They include active records visible to the signed-in account and exclude recently deleted records. Linked requests, orders and vouchers each have their own status.
 - The app requires a verified Supabase login. Only the Auth session is kept in tab storage. The database enforces private access with [row-level security](https://supabase.com/docs/guides/database/postgres/row-level-security).
 - The app autosaves working forms, links, lock states, paper settings and auto-calculation preferences to `form_workspaces`. Wait for **Draft saved** before closing the tab. Click **Unsaved · Retry** if a write fails. If another device changed your draft, export your edits before reloading.

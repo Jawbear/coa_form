@@ -19,7 +19,7 @@
     const table = () => client.from('form_records');
     const workspace = () => client.from('form_workspaces');
     const columns = 'id,owner_id,form_id,appendix,form_title,record_label,reference_no,entity_name,' +
-      'fund_cluster,payee_or_party,record_date,total_amount,deleted_at,updated_at,data:form_data';
+      'fund_cluster,payee_or_party,record_date,total_amount,deleted_at,created_at,updated_at,data:form_data';
 
     async function result(request) {
       const { data, error } = await request;
@@ -46,23 +46,44 @@
     // Older records have no payment field. Only an explicit Paid value counts.
     const paymentStatus = data => data?.paymentStatus === 'Paid' ? 'Paid' : 'Unpaid';
 
+    // Older Paid rows predate paidAt. Keep their timestamp through later edits.
+    function paymentFields(data, fallback) {
+      const status = paymentStatus(data);
+      const date = new Date(data?.paidAt || '');
+      return {
+        paymentStatus: status,
+        paidAt: status === 'Paid' ? (Number.isFinite(date.getTime()) ? date.toISOString() : fallback) : null,
+      };
+    }
+
     function record(def, state, label) {
       const { parseNum } = global.GamUtils;
-      const amount = def.id === 'appendix60'
-        ? state.items.reduce((sum, item) => sum + (parseNum(item.totalCost) || 0), 0)
-        : parseNum(def.id === 'appendix61' ? state.totalAmount : state.amountDue);
+      const items = state.items || [];
+      let amount = state.amountDue;
+      switch (def.id) {
+        case 'appendix60': amount = items.reduce((sum, row) => sum + (parseNum(row.totalCost) || 0), 0); break;
+        case 'appendix61': amount = state.totalAmount; break;
+        case 'appendix36': amount = state.totalDebit; break;
+        case 'appendix44': amount = state.totalSpent; break;
+        case 'appendix57': amount = items.findLast(row => parseNum(row.balTotalCost) !== null)?.balTotalCost; break;
+        case 'appendix58': amount = 0; break; // Quantity only
+        case 'appendix5':
+        case 'appendix6': amount = state.endingBalance; break;
+      }
       return {
         form_id: def.id,
         appendix: def.appendix,
         form_title: def.title,
         record_label: label.trim(),
-        reference_no: state.poNo || state.prNo || state.dvNo || '',
+        reference_no: state.serialNo || state.poNo || state.prNo || state.dvNo || state.jevNo ||
+          state.stockNo || state.itemCode || state.slCode || state.uacsCode || '',
         entity_name: state.entityName || '',
         fund_cluster: state.fundCluster || '',
-        payee_or_party: state.supplier || state.payee || state.officeSection || '',
-        record_date: state.date || '',
-        total_amount: amount || 0,
-        form_data: { ...state, paymentStatus: paymentStatus(state) },
+        payee_or_party: state.supplier || state.payee || state.officeSection ||
+          state.claimantName || state.item || state.accountTitle || state.accountOf || '',
+        record_date: state.date || items.findLast(row => row.date)?.date || '',
+        total_amount: parseNum(amount) || 0,
+        form_data: { ...state, ...paymentFields(state, new Date().toISOString()) },
       };
     }
 
@@ -70,6 +91,16 @@
     const load = id => result(table().select(columns).eq('id', id).is('deleted_at', null).single());
     const updateCurrent = (current, patch) => one(table().update(patch)
       .eq('id', current.id).eq('updated_at', current.updated_at).is('deleted_at', null));
+    async function setDeleted(id, deletedAt) {
+      const query = table().select(columns).eq('id', id);
+      const current = await result((deletedAt ? query.is('deleted_at', null) : query.not('deleted_at', 'is', null)).single());
+      const patch = { deleted_at: deletedAt };
+      if (paymentStatus(current.data) === 'Paid' && !current.data.paidAt) {
+        patch.form_data = { ...current.data, paidAt: current.updated_at };
+      }
+      const write = table().update(patch).eq('id', id).eq('updated_at', current.updated_at);
+      return one(deletedAt ? write.is('deleted_at', null) : write.not('deleted_at', 'is', null));
+    }
     return {
       auth: client.auth,
       accounts: () => result(client.rpc('gam_accounts')),
@@ -88,11 +119,12 @@
       record,
       load,
       paymentStatus,
+      paidAt: row => paymentFields(row.data, row.updated_at).paidAt,
       insert: (row) => one(table().insert(row)),
       async update(id, row) {
         // An older draft must not undo a separately recorded payment.
         const current = await load(id);
-        row.form_data.paymentStatus = paymentStatus(current.data);
+        Object.assign(row.form_data, paymentFields(current.data, current.updated_at));
         return updateCurrent(current, row);
       },
       async setPaymentStatus(record, status) {
@@ -100,11 +132,11 @@
         // Fetch the saved JSON because linked fields in the open draft may have changed.
         const current = await load(record.id);
         if (current.updated_at !== record.updated_at) throw new Error('The record changed. Check it again.');
-        return updateCurrent(current, { form_data: { ...current.data, paymentStatus: status } });
+        const paidAt = status === 'Paid' ? new Date().toISOString() : null;
+        return updateCurrent(current, { form_data: { ...current.data, paymentStatus: status, paidAt } });
       },
-      trash: (id) => one(table().update({ deleted_at: new Date().toISOString() })
-        .eq('id', id).is('deleted_at', null)),
-      restore: (id) => one(table().update({ deleted_at: null }).eq('id', id).not('deleted_at', 'is', null)),
+      trash: id => setDeleted(id, new Date().toISOString()),
+      restore: id => setDeleted(id, null),
       purge: (id) => result(table().delete().eq('id', id).not('deleted_at', 'is', null).select('id').single()),
       async importRows(rows) {
         const existing = await list(this.userId);

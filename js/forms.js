@@ -625,7 +625,7 @@
         '<col style="width:11%" />' +
         '<col class="row-action-col no-print" />' +
         '</colgroup>' +
-        '<tbody>' +
+        '<thead>' +
         '<tr>' +
         '<td colspan="8"><div class="field-row"><span class="field-label">Item :</span>' + renderTextInput('item', state.item) + '</div></td>' +
         '<td colspan="4"><div class="field-row"><span class="field-label">Item Code :</span>' + renderTextInput('itemCode', state.itemCode) + '</div></td>' +
@@ -640,8 +640,6 @@
         '<td colspan="12"><div class="field-row"><span class="field-label">Unit of Measurement :</span>' + renderTextInput('uom', state.uom) + '</div></td>' +
         '<td class="row-action-col no-print"></td>' +
         '</tr>' +
-        '</tbody>' +
-        '<thead>' +
         '<tr>' +
         '<th rowspan="2">Date</th>' +
         '<th rowspan="2">Reference</th>' +
@@ -758,7 +756,7 @@
         '<col style="width:16%" />' +
         '<col class="row-action-col no-print" />' +
         '</colgroup>' +
-        '<tbody>' +
+        '<thead>' +
         '<tr>' +
         '<td colspan="5"><div class="field-row"><span class="field-label">Item :</span>' + renderTextInput('item', state.item) + '</div></td>' +
         '<td colspan="2"><div class="field-row"><span class="field-label">Stock No. :</span>' + renderTextInput('stockNo', state.stockNo) + '</div></td>' +
@@ -773,8 +771,6 @@
         '<td colspan="7"><div class="field-row"><span class="field-label">Unit of Measurement :</span>' + renderTextInput('uom', state.uom) + '</div></td>' +
         '<td class="row-action-col no-print"></td>' +
         '</tr>' +
-        '</tbody>' +
-        '<thead>' +
         '<tr>' +
         '<th rowspan="2">Date</th>' +
         '<th rowspan="2">Reference</th>' +
@@ -892,7 +888,7 @@
         '<col style="width:33%" />' +
         '<col class="row-action-col no-print" />' +
         '</colgroup>' +
-        '<tbody>' +
+        '<thead>' +
         '<tr>' +
         '<td colspan="2" class="cell-pad" style="text-align:center;">' +
         '<div class="coa-title" style="margin-bottom:4px;">LIQUIDATION REPORT</div>' +
@@ -918,8 +914,6 @@
         '</td>' +
         '<td class="row-action-col no-print"></td>' +
         '</tr>' +
-        '</tbody>' +
-        '<thead>' +
         '<tr class="section-heavy-bottom">' +
         '<th colspan="2" style="padding:5px;">PARTICULARS</th>' +
         '<th style="padding:5px;">AMOUNT</th>' +
@@ -1215,7 +1209,7 @@
         '<col style="width:16%" />' +
         '<col class="row-action-col no-print" />' +
         '</colgroup>' +
-        '<tbody>' +
+        '<thead>' +
         '<tr>' +
         '<td colspan="4" rowspan="2" class="cell-pad top">' +
         '<div class="coa-title" style="margin:2px 0 8px;">JOURNAL ENTRY VOUCHER</div>' +
@@ -1233,8 +1227,6 @@
         '</td>' +
         '<td class="row-action-col no-print"></td>' +
         '</tr>' +
-        '</tbody>' +
-        '<thead>' +
         '<tr class="section-heavy-top">' +
         '<th rowspan="3">Responsibility<br/>Center</th>' +
         '<th colspan="5">ACCOUNTING ENTRIES</th>' +
@@ -1697,7 +1689,7 @@
         '<col style="width:14%" />' +
         '<col class="row-action-col no-print" />' +
         '</colgroup>' +
-        '<tbody>' +
+        '<thead>' +
         '<tr class="section-heavy-bottom">' +
         '<td colspan="3" class="cell-pad top">' +
         '<div class="field-row"><span class="field-label">Account of:</span>' + renderTextInput('accountOf', state.accountOf, { className: 'line-input' }) + '</div>' +
@@ -1712,8 +1704,6 @@
         '</td>' +
         '<td class="row-action-col no-print"></td>' +
         '</tr>' +
-        '</tbody>' +
-        '<thead>' +
         '<tr>' +
         '<th rowspan="2">Date</th>' +
         '<th rowspan="2">Particulars</th>' +
@@ -1910,14 +1900,15 @@
   };
 
   global.GAM_FORMS = [
-    appendix61,
-    appendix60,
     appendix32,
+    appendix36,
+    appendix60,
+    appendix61,
     appendix44,
+    appendix58,
+    appendix57,
     appendix5,
     appendix6,
-    appendix57,
-    appendix58,
   ];
 })(window);
 

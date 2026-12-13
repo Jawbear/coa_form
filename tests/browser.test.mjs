@@ -86,7 +86,7 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
         assert.equal(searchParams.get('updated_at'), 'eq.' + row.updated_at);
         assert.equal(searchParams.get('deleted_at'), 'is.null');
       }
-      row = { id: 1, owner_id: user.id, ...row, updated_at: new Date().toISOString(), ...fields, data: form_data || row?.data };
+      row = { id: 1, owner_id: user.id, created_at: '2026-12-13T16:01:00Z', ...row, updated_at: new Date().toISOString(), ...fields, data: form_data || row?.data };
     }
     if (method === 'DELETE') {
       assert.equal(searchParams.get('deleted_at'), 'not.is.null');
@@ -129,6 +129,15 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   await wait('#dbStatusBadge:has-text("Supabase")');
   await wait('#formNav [data-form-id="appendix61"]');
   assert.equal(await page.textContent('#recordsCount'), '0');
+  assert.equal(await page.locator('#formLinks button').count(), 9);
+  await page.fill('#formSearch', 'ledger');
+  assert.equal(await page.locator('#formLinks button:visible').count(), 3);
+  await page.fill('#formSearch', 'jev');
+  assert.equal(await page.locator('#formLinks button:visible').getAttribute('data-form-id'), 'appendix36');
+  await page.fill('#formSearch', 'unknown');
+  assert.ok(await page.isVisible('#formSearchEmpty'));
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#formLinks button:visible').count(), 9);
   assert.equal(await page.textContent('.brand-title'), 'COA Forms Portal');
   assert.equal(await page.textContent('#dbStatusBadge'), 'Supabase · User');
   assert.equal(await page.isVisible('#printPdfBtn'), false);
@@ -170,10 +179,17 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   assert.equal(row.reference_no, 'PO-555');
   assert.equal(row.total_amount, 8000);
   assert.equal(row.data.paymentStatus, 'Unpaid');
+  const stamp = '#paperSheet > .paid-watermark';
+  assert.equal(await page.locator(stamp).count(), 0);
   const payment = '[data-payment-id="1"]';
   assert.deepEqual(await page.locator(payment + ' option').allTextContents(), ['Paid', 'Unpaid']);
   await page.selectOption(payment, 'Paid');
   await wait(payment + '.is-paid');
+  assert.equal(await page.textContent(stamp + ' strong'), 'PAID');
+  const paidMeta = await page.textContent(stamp + ' small');
+  assert.match(paidMeta, /^CTRL-61-20261214-0001 • .+ [AP]M$/);
+  const paidAt = row.data.paidAt;
+  assert.ok(Number.isFinite(Date.parse(paidAt)));
   assert.equal(row.data.paymentStatus, 'Paid');
   assert.equal(row.data.supplier, 'Fixture supplier');
   await page.selectOption('#paymentFilter', 'Unpaid');
@@ -183,11 +199,13 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   await click('#updateRecordBtn');
   await wait('.draft-meta-title:has-text("Changed record")');
   assert.equal(row.data.paymentStatus, 'Paid');
+  assert.equal(row.data.paidAt, paidAt);
   await page.fill('#recordsSearchInput', 'no such supplier');
   await wait('#recordsList .empty-state');
   await page.fill('#recordsSearchInput', '₱8,000.00');
   await click('[data-load-db]');
   await wait('#saveIndicator:has-text("Draft saved")');
+  await printOnePage('paid purchase order', true);
   assert.equal(workspace.draft.pagePrefsByForm.appendix61.paper, 'legal');
   await page.fill('[data-path="supplier"]', 'Draft only');
   await click('#optionsBtn');
@@ -197,6 +215,8 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   assert.equal(await page.evaluate(() => JSON.stringify(sessionStorage).includes('Draft only')), false);
   await page.reload();
   await wait('[data-path="supplier"]');
+  await wait(stamp);
+  assert.equal(await page.textContent(stamp + ' small'), paidMeta);
   assert.equal(await page.inputValue('[data-path="supplier"]'), 'Draft only');
   assert.equal(await page.inputValue('#paperSizeSelect'), 'legal');
   assert.ok(await page.isDisabled('[data-path="supplier"]'));
@@ -204,6 +224,7 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   await click('#unlockEditBtn');
   await click('#formNav [data-form-id="dashboard"]');
   await wait('[data-payment-filter="Paid"] .dash-stat-value:has-text("1")');
+  assert.equal(await page.locator(stamp).count(), 0);
   await click('[data-payment-filter="Paid"]');
   await wait(payment + '.is-paid');
   assert.equal(await page.inputValue('#paymentFilter'), 'Paid');
@@ -224,9 +245,19 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   await wait('#recordsList .empty-state');
   await click('#deletedRecordsBtn');
   await wait(payment + '.is-paid');
+  await click('[data-load-db]');
+  await wait(stamp);
+  await click('#recordsBtn');
+  await wait(payment + '.is-paid');
   await page.selectOption(payment, 'Unpaid');
   await wait(payment + '.is-unpaid');
   assert.equal(row.data.paymentStatus, 'Unpaid');
+  assert.equal(row.data.paidAt, null);
+  assert.equal(await page.locator(stamp).count(), 0);
+  await printOnePage('unpaid purchase order');
+  await click('#closeRecordsModalBtn');
+  await click('#formNav [data-form-id="dashboard"]');
+  await click('#recordsBtn');
   await page.fill('#recordsSearchInput', 'paid');
   await wait('#recordsList .empty-state');
   await page.fill('#recordsSearchInput', '');
@@ -285,10 +316,11 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   await click('#closeRecordsModalBtn');
   // Check the actual table bounds, since counting pages alone would also
   // accept a half-empty page or a clipped signature block.
-  async function printOnePage(label) {
+  async function printOnePage(label, paid = false) {
     await page.evaluate(() => {
       window.addEventListener('beforeprint', () => {
         const sheet = document.querySelector('.print-copy');
+        window.printMarks = [...sheet.querySelectorAll('.paid-watermark')].map(mark => mark.textContent);
         const table = [...sheet.querySelectorAll('table')].at(-1).getBoundingClientRect();
         const area = sheet.getBoundingClientRect();
         window.printGaps = [table.left - area.left, area.right - table.right, area.bottom - table.bottom];
@@ -296,12 +328,13 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
     });
     const pdf = (await page.pdf({ preferCSSPageSize: true })).toString('latin1');
     assert.equal(pdf.match(/\/Type \/Page\b/g)?.length, 1, label);
+    assert.deepEqual(await page.evaluate(() => window.printMarks), paid ? ['PAID' + paidMeta] : [], label);
     const gaps = await page.evaluate(() => window.printGaps);
     assert.ok(gaps.every(gap => gap >= -1 && gap < 3), label + ' print gaps in px: ' + gaps);
     assert.equal(await page.locator('.print-copy').count(), 0);
     return pdf;
   }
-  for (const id of ['appendix60', 'appendix32', 'appendix61']) {
+  for (const id of [36, 44, 58, 57, 5, 6, 60, 32, 61].map(n => 'appendix' + n)) {
     await click('#formNav [data-form-id="' + id + '"]');
     await click('#optionsBtn');
     await page.selectOption('#paperSizeSelect', 'A4');

@@ -704,102 +704,61 @@
     appendix60: buildPrSample(PO_PRESETS[5]), // PR#26-04-089 Engine Parts (5 rows = 20,100)
     appendix32: buildFeaturedDvSample(),    // DV#26-06-0782 Suarez Sister Metal Arts (5 rows = 91,000)
 
+    appendix36: {
+      entityName: ENTITY_NAME, fundCluster: '01', jevNo: '2026-12-0804', date: '12/10/2026',
+      items: [
+        { rc: '10-003-02', accountsExplanation: 'Office Supplies Expenses', uacsCode: '50203010-00', debit: '6800' },
+        { rc: '10-003-02', accountsExplanation: 'Office Supplies Inventory', uacsCode: '10404010-00', credit: '6800' },
+        { accountsExplanation: 'Issuance of 25 reams of A4 paper to the Registrar and 15 to Accounting per RIS 26-381 and 26-386.' },
+      ],
+    },
     appendix44: {
-      periodCovered: 'May 16 - June 20, 2026',
-      serialNo: 'LR-2026-06-019',
-      date: '06/25/2026',
-      entityName: ENTITY_NAME,
-      fundCluster: FUND_CLUSTER,
-      rcc: '10-001-04',
+      entityName: ENTITY_NAME, fundCluster: '01', periodCovered: 'December 2–4, 2026',
+      serialNo: 'LR-26-1208', date: '12/07/2026', rcc: '10-002-04',
+      dvNo: '26-12-1562', dvDate: '12/01/2026', cashAdvanceAmount: '12000',
+      refundedAmount: '650', orNo: '26-0864', orDate: '12/07/2026', jevNo: '2026-12-0798',
       items: [
-        { particulars: 'Salary of Project Staff for May 16-31, 2026 (Check #1001 / DV 26-06-0765)', amount: '9900' },
-        { particulars: 'Payment for Farm Tractor Operator for Soybean Project (Check #1005 / DV 26-06-0778)', amount: '13500' },
-        { particulars: 'Establishment of solar panel mounting structure (Check #1010 / DV 26-06-0816)', amount: '27600' },
-        { particulars: 'Salary of Project Staff for June 1-15, 2026 (Check #1015 / DV 26-06-0864)', amount: '10600' },
-      ],
-      dvNo: '26-06-0765 / 0816',
-      dvDate: '06/04/2026',
-      cashAdvanceAmount: '61600',
-      orNo: '',
-      orDate: '',
-      refundedAmount: '0',
-      claimantName: 'JAKE YACAPIN',
-      claimantDate: '06/25/2026',
-      supervisorName: 'CARLOS A. REYES',
-      supervisorDate: '06/25/2026',
-      accountantName: 'ELENA R. VILLANUEVA, CPA',
-      jevNo: '2026-06-0499',
-      accountantDate: '06/26/2026',
-    },
-
-    appendix5: {
-      entityName: ENTITY_NAME,
-      fundCluster: FUND_CLUSTER,
-      accountTitle: 'Other Supplies and Materials Expenses',
-      uacsCode: '50203990-00',
-      items: [
-        { date: '06/05/2026', particulars: 'Suarez Sister Metal Arts — PO#26-05-265A Service Ring for Retirees', ref: 'Ck#1004', debit: '91000', credit: '', balance: '' },
-        { date: '06/13/2026', particulars: 'Bora bora Resort — PO#26-03-102 Catering Services', ref: 'Ck#1006', debit: '104400', credit: '', balance: '' },
-        { date: '06/13/2026', particulars: 'U and I Catering Services — PO#26-05-263 TESDA Visit', ref: 'Ck#1008', debit: '2000', credit: '', balance: '' },
-        { date: '06/13/2026', particulars: "U and I Catering Services — PO#26-03-107 2026 Women's Month", ref: 'Ck#1009', debit: '4300', credit: '', balance: '' },
-        { date: '06/18/2026', particulars: "U and I Catering Services — PO#26-03-106 2026 Women's Month", ref: 'Ck#1014', debit: '42800', credit: '', balance: '' },
+        { particulars: 'Round-trip transportation for field validation in Prosperidad', amount: '3750' },
+        { particulars: 'Accommodation for two staff, two nights', amount: '5600' },
+        { particulars: 'Meals and incidental expenses during site visits', amount: '2000' },
       ],
     },
-
-    appendix6: {
-      entityName: ENTITY_NAME,
-      fundCluster: FUND_CLUSTER,
-      accountOf: 'Jake Yacapin (Special Disbursing Officer)',
-      officeAddress: 'Project Operations Division, Main Office',
-      contactPerson: 'Jake Yacapin',
-      contactInfo: 'j.yacapin@agency.gov.ph',
-      glCode: '19901010-00',
-      slCode: 'SDO-0042',
-      items: [
-        { date: '06/04/2026', particulars: 'CA, Salary of Project Staff for May 16-31, 2026', ref: 'Ck#1001', debit: '9900', credit: '', balance: '' },
-        { date: '06/04/2026', particulars: 'CA, Salary of JO Staff for May 16-31, 2026', ref: 'Ck#1002', debit: '16800', credit: '', balance: '' },
-        { date: '06/05/2026', particulars: 'CA, Payroll for Student Prizes', ref: 'Ck#1003', debit: '12800', credit: '', balance: '' },
-        { date: '06/13/2026', particulars: 'CA, Payment for Farm Tractor Operator for Soybean Project', ref: 'Ck#1005', debit: '13500', credit: '', balance: '' },
-        { date: '06/18/2026', particulars: 'CA, Establishment of solar panel mounting structure', ref: 'Ck#1010', debit: '27600', credit: '', balance: '' },
-        { date: '06/20/2026', particulars: 'CA, Salary of Project Staff for June 1 - 15, 2026', ref: 'Ck#1015', debit: '10600', credit: '', balance: '' },
-        { date: '06/20/2026', particulars: 'CA, Labor and wages of Student Assistant', ref: 'Ck#1016', debit: '3900', credit: '', balance: '' },
-        { date: '06/20/2026', particulars: 'CA, Salary of JO Staff for June 1 - 15, 2026', ref: 'Ck#1017', debit: '5400', credit: '', balance: '' },
-        { date: '06/25/2026', particulars: 'Liquidation Report LR-2026-06-019 (Partial Liquidation)', ref: 'JEV-0499', debit: '', credit: '61600', balance: '' },
-      ],
-    },
-
-    appendix57: {
-      entityName: ENTITY_NAME,
-      fundCluster: FUND_CLUSTER,
-      item: 'Diesel Engine Oil & Maintenance Kit',
-      description: 'Engine Parts & Preventive Maintenance Consumables (PO#26-04-151 / SK Auto Parts Trading)',
-      uom: 'Set',
-      itemCode: '50213060-01',
-      reorderPoint: '3',
-      items: [
-        { date: '06/01/2026', reference: 'Bal. Fwd', recQty: '', recUnitCost: '', recTotalCost: '', issQty: '', issUnitCost: '', issTotalCost: '', balQty: '4', balUnitCost: '3350', balTotalCost: '13400', daysToConsume: '' },
-        { date: '06/18/2026', reference: 'PO#26-04-151 (Ck#1013)', recQty: '6', recUnitCost: '3350', recTotalCost: '', issQty: '', issUnitCost: '', issTotalCost: '', balQty: '', balUnitCost: '', balTotalCost: '', daysToConsume: '60' },
-        { date: '06/22/2026', reference: 'RIS-26-061', recQty: '', recUnitCost: '', recTotalCost: '', issQty: '5', issUnitCost: '', issTotalCost: '', balQty: '', balUnitCost: '', balTotalCost: '', daysToConsume: '30' },
-      ],
-    },
-
     appendix58: {
-      entityName: ENTITY_NAME,
-      fundCluster: FUND_CLUSTER,
-      item: 'Service Ring for Retirees',
-      description: '14K Gold-Plated Official Agency Service Ring (PO#26-05-265A / Suarez Sister Metal Arts)',
-      uom: 'Piece',
-      stockNo: '50203990-SR',
-      reorderPoint: '5',
+      entityName: ENTITY_NAME, fundCluster: '01', item: 'A4 copy paper', stockNo: 'OS-0042',
+      description: '80 gsm, white, 500 sheets per ream', uom: 'ream', reorderPoint: '25',
       items: [
-        { date: '06/05/2026', reference: 'PO#26-05-265A (Ck#1004)', recQty: '20', issQty: '', issOffice: '', balQty: '', daysToConsume: '180' },
-        { date: '06/10/2026', reference: 'RIS-26-055', recQty: '', issQty: '12', issOffice: 'HRMD / Retirees Awarding', balQty: '', daysToConsume: '90' },
-        { date: '06/24/2026', reference: 'RIS-26-064', recQty: '', issQty: '4', issOffice: 'HRMD / Batch 2', balQty: '', daysToConsume: '30' },
+        { date: '12/02/2026', reference: 'IAR 26-242', recQty: '100' },
+        { date: '12/04/2026', reference: 'RIS 26-381', issQty: '25', issOffice: 'Registrar' },
+        { date: '12/10/2026', reference: 'RIS 26-386', issQty: '15', issOffice: 'Accounting', daysToConsume: '30' },
+      ],
+    },
+    appendix57: {
+      entityName: ENTITY_NAME, fundCluster: '01', item: 'A4 copy paper', itemCode: 'OS-0042',
+      description: '80 gsm, white, 500 sheets per ream', uom: 'ream', reorderPoint: '25',
+      items: [
+        { date: '12/02/2026', reference: 'IAR 26-242', recQty: '100', recUnitCost: '170' },
+        { date: '12/04/2026', reference: 'RIS 26-381', issQty: '25' },
+        { date: '12/10/2026', reference: 'RIS 26-386', issQty: '15', daysToConsume: '30' },
+      ],
+    },
+    appendix5: {
+      entityName: ENTITY_NAME, fundCluster: '01', accountTitle: 'Office Supplies Inventory', uacsCode: '10404010-00',
+      items: [
+        { date: '12/02/2026', particulars: 'Received 100 reams of A4 paper at ₱170 per ream', ref: 'IAR 26-242', debit: '17000' },
+        { date: '12/10/2026', particulars: 'Issued 40 reams to Registrar and Accounting', ref: '2026-12-0804', credit: '6800' },
+      ],
+    },
+    appendix6: {
+      entityName: ENTITY_NAME, fundCluster: '01', accountOf: 'Field validation travel advance',
+      officeAddress: 'Extension Services, Main Campus', glCode: '19901040-00', slCode: 'TRV-26-1208',
+      items: [
+        { date: '12/01/2026', particulars: 'Cash advance for field validation in Prosperidad', ref: 'DV 26-12-1562', debit: '12000' },
+        { date: '12/07/2026', particulars: 'Travel expenses per LR-26-1208', ref: '2026-12-0798', credit: '11350' },
+        { date: '12/07/2026', particulars: 'Return of unused cash advance', ref: 'OR 26-0864', credit: '650' },
       ],
     },
   };
 
-  // Sample records for MySQL + local-draft seeding (3 active forms).
   const SAMPLE_RECORDS = [
     // 18 Disbursement Vouchers (Checks #1001 to #1018)
     ...RCI_CHECKS.map((row, idx) => ({
