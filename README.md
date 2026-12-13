@@ -1,24 +1,36 @@
-# COA GAM Dynamic Forms System (HTML + PHP + MySQL + Print-to-PDF)
+# Nexus GAM · COA forms with Supabase
 
-Full-stack dynamic, editable, and print-to-PDF COA Government Accounting Manual (GAM) forms suite running on **HTML + CSS + JS → PHP Backend API → MySQL (`coa_gam_system`) → XAMPP / phpMyAdmin**.
+Edit, calculate, print and save Purchase Orders (Appendix 61), Purchase Requests (Appendix 60) and Disbursement Vouchers (Appendix 32). The main site is static HTML, CSS and JavaScript. It uses Supabase Auth and PostgreSQL directly from the browser.
 
-## Included Forms (9 Forms)
-All 9 forms are pre-populated with realistic sample data derived from the June 1–30, 2026 Report of Checks Issued dataset:
-- **Appendix 61 — Purchase Order** (`PO #26-05-220` — Emcorrect, Inc., Refrigerator Inverter)
-- **Appendix 60 — Purchase Request** (`PR #26-04-089` — Engine Parts / SK Auto Parts Trading)
-- **Appendix 32 — Disbursement Voucher** (`DV #26-06-0782` — Suarez Sister Metal Arts)
-- **Appendix 36 — Journal Entry Voucher** (`JEV #2026-06-0418` — Checks #1005–#1007)
-- **Appendix 44 — Liquidation Report** (`LR-2026-06-019` — Jake Yacapin Cash Advances)
-- **Appendix 5 — General Ledger** (`50203990-00` — Other Supplies and Materials Expenses)
-- **Appendix 6 — Subsidiary Ledger** (`SDO-0042` — Jake Yacapin Cash Advances & Liquidation)
-- **Appendix 57 — Supplies Ledger Card** (`50213060-01` — Engine Parts & Maintenance Kit)
-- **Appendix 58 — Stock Card** (`50203990-SR` — Service Ring for Retirees)
+## Run the app
 
-## PDF Read-Only Lock
-- Clicking **Print / Save PDF** automatically locks the form in **PDF Locked (Read-Only)** mode so it cannot be edited on screen or in the generated PDF until you click **Unlock to Edit**.
-- The toolbar button now toggles: it shows **Lock** while the form is editable (click to lock), and switches to **Unlock to Edit** while locked (click to unlock). **Print / Save PDF** locks automatically before generating the PDF.
+Use Node.js 22 and npm in the repository directory.
 
-## Localhost URL (XAMPP)
-- Web App: `http://localhost/coa-gam/`
-- Database (`phpMyAdmin`): `coa_gam_system`
-- Click **Records → Seed Sample DB** anytime to ensure all 9 sample records are stored in MySQL.
+```sh
+npm ci
+npm run build
+```
+
+Open `dist/index.html` in Chrome or serve the `dist` directory with a static web server. GitHub Pages builds and deploys this directory on pushes to main. The old PHP API, MySQL scripts and separate Apps Script snapshot remain in the repository for reference and are excluded from the site.
+
+## Connect a new project
+
+1. [Create a Supabase project](https://supabase.com/dashboard/new). Keep its database password private.
+2. In **SQL Editor → New query**, paste and run [the migration](supabase/migrations/202612130001_form_records.sql) once. It creates the table, indexes, update trigger, grants and row-level security policies. Keep the Data API enabled for the public schema.
+3. In **Authentication → Users → Add user**, create a confirmed email and password login for each person. Disable public sign-ups in Supabase Auth if access should be invitation-only.
+4. Copy the project URL and publishable key from the project's Connect panel. In the app, choose **Local · Connect**, enter these public values and click **Use project**. The browser remembers this project. Select **Local · Sign in** to enter the user login.
+5. Open a form, fill it in and choose **Save to DB → Save as New**. Reload and open **Records** to verify the saved form. Select the **Supabase** badge to sign out.
+
+To set one project for all visitors, fill in `url` and `publishableKey` in [js/config.js](js/config.js) before building. These values are public. Only use a [publishable key](https://supabase.com/docs/guides/getting-started/api-keys) or a legacy anon key in this file. Never include a database password, secret or service-role key in browser files.
+
+## Data and backups
+
+- Signed-out drafts stay in local browser storage. Anyone using the same browser profile can open them. Avoid local drafts on shared computers.
+- Each signed-in account has private records enforced by [row-level security](https://supabase.com/docs/guides/database/postgres/row-level-security). In-progress edits and the login session are kept in the current tab. Explicitly save or update records before signing out or closing the tab. A failed cloud write displays an error.
+- Search runs on your account's records, refreshed on page load and when you open Records. Recently Deleted allows restoration or permanent deletion. Sample records are never automatically uploaded.
+- **Dashboard → Export** creates a JSON backup of the active records and working forms. Protect backup files as sensitive data. Review the backup before importing, especially local sample records.
+- To transfer records, export a dashboard backup from the previous app, sign in to the new app and use **Import**. A JSON array of MySQL `form_records` rows with `form_data` is also accepted when signed in. Import skips unsupported forms, deleted rows and repeated form/label pairs. It assigns new IDs and timestamps. Verify counts and totals before retiring the original database.
+
+## Tests
+
+Run `npm test` with Chrome installed. Set `BROWSER_CHANNEL=msedge` for Microsoft Edge. The browser tests use the bundled Supabase SDK with simulated HTTP responses. The database test runs the migration in PGlite with test roles and a simulated Supabase user identity. Neither test needs a live project.

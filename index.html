@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Nexus GAM â€” Government Accounting Forms</title>
-  <link rel="stylesheet" href="css/styles.css?v=20261210u" />
+  <link rel="stylesheet" href="css/styles.css?v=20261213" />
   <style id="dynamic-page-style"></style>
 </head>
 <body>
@@ -96,7 +96,7 @@
             <h1 class="toolbar-title" id="toolbarTitle">Purchase Order</h1>
           </div>
           <span class="save-indicator" id="saveIndicator" title="Auto-saved locally">Saved</span>
-          <span class="db-badge db-local" id="dbStatusBadge" title="Storage mode">Local Mode</span>
+          <button type="button" class="db-badge db-local" id="dbStatusBadge" disabled>Local Mode</button>
           <span class="lock-pill" id="pdfLockBadge" hidden>PDF Locked (Read-Only)</span>
         </div>
 
@@ -193,10 +193,39 @@
     </div>
   </div>
 
+  <dialog id="accountDialog" aria-labelledby="accountTitle" class="no-print">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="accountTitle">Supabase account</h2>
+        <button class="icon-btn" type="button" id="closeAccount" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-sub" id="accountInfo"></p>
+        <form id="projectForm" hidden>
+          <label>Project URL<input type="url" name="projectUrl" placeholder="https://your-project.supabase.co" required /></label>
+          <label>Publishable key<input name="publishableKey" placeholder="sb_publishable_…" autocomplete="off" required /></label>
+          <button class="btn btn-primary" type="submit">Use project</button>
+        </form>
+        <form id="signInForm">
+          <label>Email<input type="email" name="email" autocomplete="username" required /></label>
+          <label>Password<input type="password" name="password" autocomplete="current-password" required /></label>
+          <button class="btn btn-primary" type="submit">Sign in</button>
+        </form>
+        <button type="button" class="btn btn-secondary" id="signOutBtn" hidden>Sign out</button>
+        <button type="button" class="btn btn-secondary" id="forgetProject" hidden>Forget project on this device</button>
+        <div id="accountError" role="alert" hidden></div>
+      </div>
+    </div>
+  </dialog>
+
   <script src="js/utils.js?v=20261210d"></script>
   <script src="js/forms.js?v=20261210u"></script>
   <script src="js/sample-data.js?v=20261210u"></script>
-  <script src="js/app.js?v=20261210u"></script>
+  <script src="js/config.js"></script>
+  <script src="node_modules/@supabase/supabase-js/dist/umd/supabase.js"></script>
+  <script src="js/cloud.js?v=20261213"></script>
+  <script src="js/account.js?v=20261213"></script>
+  <script src="js/app.js?v=20261213"></script>
 </body>
 </html>
 

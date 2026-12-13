@@ -7,7 +7,7 @@
   const STORAGE_KEY_ACTIVE = 'gam_forms_active_id_v1';
   const STORAGE_KEY_LOCKED = 'gam_forms_locked_v1';
   const STORAGE_KEY_SAMPLE_SEEDED = 'gam_forms_rci_2026_06_seeded_v4';
-  const STORAGE_KEY_DB_SEEDED = 'gam_forms_db_rci_seeded_v4';
+  let cloud = null;
 
   const KEPT_FORM_IDS = ['appendix61', 'appendix60', 'appendix32'];
   const DASHBOARD_FORM_IDS = KEPT_FORM_IDS;
@@ -81,7 +81,6 @@
     dbRecords: [],
     dbDeletedRecords: [],
     recordsView: 'active',
-    dbAllRecords: [],
     loadedRecordByForm: {},
   };
 
@@ -141,6 +140,14 @@
   }
 
   function loadStorage() {
+    if (cloud) {
+      const draft = safeJsonParse(sessionStorage.getItem(cloud.draftKey), {});
+      appState.statesByForm = draft.statesByForm || {};
+      appState.lockedByForm = draft.lockedByForm || {};
+      appState.loadedRecordByForm = draft.loadedRecordByForm || {};
+      if (getFormDef(draft.activeFormId)) appState.activeFormId = draft.activeFormId;
+      return;
+    }
     appState.statesByForm = safeJsonParse(localStorage.getItem(STORAGE_KEY_STATES), {});
     appState.localDrafts = safeJsonParse(localStorage.getItem(STORAGE_KEY_DRAFTS), []);
     appState.deletedDrafts = safeJsonParse(localStorage.getItem(STORAGE_KEY_DELETED_DRAFTS), []);
@@ -250,12 +257,23 @@
   let persistTimer = null;
 
   function writeStatesNow() {
+    if (cloud && cloud.signedOut) return;
     try {
+      if (cloud) {
+        const { statesByForm, lockedByForm, activeFormId, loadedRecordByForm } = appState;
+        sessionStorage.setItem(cloud.draftKey, JSON.stringify({
+          statesByForm, lockedByForm, activeFormId, loadedRecordByForm,
+        }));
+        flashSaved('Tab draft');
+        return;
+      }
       localStorage.setItem(STORAGE_KEY_STATES, JSON.stringify(appState.statesByForm));
       localStorage.setItem(STORAGE_KEY_ACTIVE, appState.activeFormId);
       localStorage.setItem(STORAGE_KEY_LOCKED, JSON.stringify(appState.lockedByForm));
       flashSaved();
-    } catch (_) {}
+    } catch (_) {
+      flashSaved('Draft not saved');
+    }
   }
 
   function flushStatePersistence() {
@@ -284,8 +302,6 @@
       writeStatesNow();
     }, 200);
   }
-
-  global.addEventListener('pagehide', flushStatePersistence);
 
   function persistLocalDrafts() {
     try {
@@ -479,14 +495,15 @@
   }
 
   function updateSaveButtonLabel() {
+    els.saveRecordBtn.disabled = appState.activeFormId === 'dashboard';
     const loaded = appState.loadedRecordByForm[appState.activeFormId];
     if (appState.dbConnected && loaded && loaded.id) {
       els.saveRecordBtn.textContent = 'Update #' + loaded.id;
-      els.saveRecordBtn.title = 'Update loaded MySQL record: ' + loaded.label;
+      els.saveRecordBtn.title = 'Update loaded Supabase record: ' + loaded.label;
     } else {
       els.saveRecordBtn.textContent = appState.dbConnected ? 'Save to DB' : 'Save';
       els.saveRecordBtn.title = appState.dbConnected
-        ? 'Save current form to MySQL (coa_gam_system)'
+        ? 'Save current form to Supabase'
         : 'Save current form as local draft';
     }
   }
@@ -504,7 +521,7 @@
   function findRecordByRef(formId, refValue) {
     const ref = normalizeRef(refValue);
     if (!ref) return null;
-    const pool = (appState.dbConnected ? (appState.dbAllRecords.length ? appState.dbAllRecords : appState.dbRecords) : appState.localDrafts)
+    const pool = (appState.dbConnected ? appState.dbRecords : appState.localDrafts)
       .filter((r) => (r.form_id || r.formId) === formId);
     const sorted = pool.slice().sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
     const candidatesOf = (r) => {
@@ -519,7 +536,7 @@
   function findLoadedRecordForForm(formId) {
     const loaded = appState.loadedRecordByForm[formId];
     if (!loaded || !loaded.id) return null;
-    const pool = appState.dbConnected ? (appState.dbAllRecords.length ? appState.dbAllRecords : appState.dbRecords) : appState.localDrafts;
+    const pool = appState.dbConnected ? appState.dbRecords : appState.localDrafts;
     return pool.find((r) => String(r.id) === String(loaded.id)) || { id: loaded.id, form_id: formId, record_label: loaded.label };
   }
 
@@ -663,8 +680,8 @@
     const recordCount = appState.dbConnected
       ? appState.dbRecords.length
       : appState.localDrafts.filter((d) => KEPT_FORM_IDS.indexOf(d.formId) !== -1).length;
-    const storageLabel = appState.dbConnected ? 'MySQL' : 'Local';
-    const storageSub = appState.dbConnected ? 'coa_gam_system' : 'Browser storage';
+    const storageLabel = appState.dbConnected ? 'Supabase' : 'Local';
+    const storageSub = appState.dbConnected ? 'Private records' : 'Browser storage';
 
     const cards = visibleForms
       .map((form) => {
@@ -800,7 +817,7 @@
       const prNo = String(state.prNo || '').trim();
       const poNo = String(state.poNo || '').trim();
       const dvNo = String(state.dvNo || '').trim();
-      const pool = (appState.dbConnected ? (appState.dbAllRecords.length ? appState.dbAllRecords : appState.dbRecords) : (appState.localDrafts||[]));
+      const pool = (appState.dbConnected ? appState.dbRecords : (appState.localDrafts||[]));
       const byForm = (formId) => pool.filter(r => (r.form_id||r.formId) === formId).map(r => ({ rec:r, d:r.data||r.state||{} }));
 
       if (def.id === 'appendix60') {
@@ -1009,83 +1026,51 @@
     return parts.join(' â€” ');
   }
 
-  async function apiRequest(url, options) {
-    const resp = await fetch(url, Object.assign({
-      headers: { 'Content-Type': 'application/json' },
-    }, options || {}));
-    const json = await resp.json();
-    if (!resp.ok || !json.ok) {
-      throw new Error(json.error || 'API request failed (' + resp.status + ')');
-    }
-    return json;
+  // Keep complete records for linked references and keyword/amount search.
+  let refreshSeq = 0;
+
+  function setDbRecords(records) {
+    refreshSeq++;
+    els.dbStatusBadge.textContent = 'Supabase';
+    els.dbStatusBadge.className = 'db-badge db-supabase';
+    els.recordsModalSub.textContent = 'Your private Supabase records';
+    records.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at) || b.id - a.id);
+    appState.dbRecords = records.filter((row) => !row.deleted_at);
+    appState.dbDeletedRecords = records.filter((row) => row.deleted_at);
+    updateRecordsBadge();
+    if (appState.activeFormId === 'dashboard') renderDashboard();
   }
 
-  async function detectBackend() {
-    if (window.location.protocol === 'file:') {
-      setDbMode(false);
-      return;
-    }
-    try {
-      const res = await apiRequest('api/health.php');
-      setDbMode(true, res.records);
-
-      if (sampleRecords.length && (res.records === 0 || !localStorage.getItem(STORAGE_KEY_DB_SEEDED))) {
-        try {
-          await seedAllSampleDataToDb({ silent: true });
-          localStorage.setItem(STORAGE_KEY_DB_SEEDED, '1');
-        } catch (_) {}
-      }
-
-      await fetchDbRecords();
-
-      // Refresh dashboard stats once the database mode/records are known.
-      if (appState.activeFormId === 'dashboard') {
-        renderDashboard();
-      }
-    } catch (_) {
-      setDbMode(false);
-    }
-  }
-
-  function setDbMode(connected, count) {
-    appState.dbConnected = connected;
-    if (connected) {
-      els.dbStatusBadge.textContent = 'MySQL: coa_gam_system';
-      els.dbStatusBadge.className = 'db-badge db-mysql';
-      els.dbStatusBadge.title = 'Connected to PHP + MySQL (coa_gam_system)';
-      els.recordsModalSub.textContent = 'Connected to MySQL (coa_gam_system) â€” Save, update, load, search & delete';
-      if (typeof count === 'number') {
-        els.recordsCount.textContent = String(count);
-      }
-      syncSideRecordsCount();
-    } else {
-      els.dbStatusBadge.textContent = 'Local Mode';
-      els.dbStatusBadge.className = 'db-badge db-local';
-      els.dbStatusBadge.title = 'Offline browser storage (run on localhost PHP + MySQL for DB sync)';
-      els.recordsModalSub.textContent = 'Offline Local Mode â€” Saved in browser storage';
-      updateRecordsBadge();
-    }
-    updateSaveButtonLabel();
+  function applyDbChange(row, purged = false) {
+    const records = appState.dbRecords.concat(appState.dbDeletedRecords).filter((r) => r.id !== row.id);
+    if (!purged) records.push(row);
+    setDbRecords(records);
   }
 
   async function fetchDbRecords() {
-    if (!appState.dbConnected) return;
-    const q = els.recordsSearchInput.value.trim();
-    const f = els.recordsFilterSelect.value;
-    const res = await apiRequest(
-      'api/forms.php?status=all&q=' + encodeURIComponent(q) + '&form_id=' + encodeURIComponent(f)
-    );
-    const kept = (res.records || []).filter(
-      (rec) => KEPT_FORM_IDS.indexOf(rec.form_id) !== -1
-    );
-    appState.dbRecords = kept.filter((rec) => !rec.deleted_at);
-    appState.dbDeletedRecords = kept.filter((rec) => rec.deleted_at);
-    if (!q && !f) {
-      appState.dbAllRecords = appState.dbRecords.slice();
-      els.recordsCount.textContent = String(appState.dbRecords.length);
-      syncSideRecordsCount();
+    const seq = ++refreshSeq;
+    try {
+      const records = await cloud.list();
+      if (seq === refreshSeq) setDbRecords(records);
+    } catch (err) {
+      if (seq === refreshSeq) {
+        els.dbStatusBadge.textContent = 'Supabase unavailable';
+        els.dbStatusBadge.className = 'db-badge db-local';
+        els.recordsModalSub.textContent = 'Refresh failed. Reopen Records to retry. ' + err.message;
+      }
+      throw err;
     }
-    updateDeletedCount();
+  }
+
+  function filteredRecords(records, query, formId) {
+    return records.filter((row) => {
+      if (formId && row.form_id !== formId) return false;
+      if (!query) return true;
+      const text = [row.record_label, row.appendix, row.form_title, row.reference_no,
+        row.entity_name, row.payee_or_party, row.fund_cluster, row.record_date,
+        Number(row.total_amount).toFixed(2), JSON.stringify(row.data)].join(' ');
+      return searchMatchesText(text, query);
+    });
   }
 
   function syncSideRecordsCount() {
@@ -1095,8 +1080,7 @@
   }
 
   async function loadDbRecord(id) {
-    const res = await apiRequest('api/forms.php?id=' + id);
-    const rec = res.record;
+    const rec = await cloud.load(id);
     const def = getFormDef(rec.form_id);
     if (!def) {
       showToast('This record belongs to a removed form.', 'error');
@@ -1169,9 +1153,7 @@
     let results = [];
     try {
       if (appState.dbConnected) {
-        const res = await apiRequest('api/forms.php?q=' + encodeURIComponent(q));
-        results = (res.records || [])
-          .filter((rec) => KEPT_FORM_IDS.indexOf(rec.form_id) !== -1)
+        results = filteredRecords(appState.dbRecords, q)
           .slice(0, 7)
           .map((rec) => ({
             kind: 'db',
@@ -1242,23 +1224,14 @@
     }
 
     if (appState.dbConnected) {
-      const res = await apiRequest('api/forms.php', {
-        method: 'POST',
-        body: JSON.stringify({
-          form_id: def.id,
-          appendix: def.appendix,
-          form_title: def.title,
-          record_label: label,
-          data: state,
-        }),
-      });
+      const res = await cloud.insert(cloud.record(def, state, label));
+      applyDbChange(res);
       appState.loadedRecordByForm[def.id] = { id: res.id, label };
       syncLinkedRefs(def.id, state);
-      await fetchDbRecords();
       updateSaveButtonLabel();
       renderActiveForm();
       flashSaved('Saved #' + res.id);
-      showToast('Saved record #' + res.id + ' to MySQL.', 'ok');
+      showToast('Saved record #' + res.id + ' to Supabase.', 'ok');
     } else {
       appState.localDrafts.unshift({
         name: label,
@@ -1281,84 +1254,19 @@
       def.recalculate(state);
     }
 
-    await apiRequest('api/forms.php?id=' + loaded.id, {
-      method: 'PUT',
-      body: JSON.stringify({
-        form_id: def.id,
-        appendix: def.appendix,
-        form_title: def.title,
-        record_label: label || loaded.label,
-        data: state,
-      }),
-    });
+    const row = await cloud.update(loaded.id, cloud.record(def, state, label || loaded.label));
+    applyDbChange(row);
     loaded.label = label || loaded.label;
     syncLinkedRefs(def.id, state);
-    await fetchDbRecords();
     updateSaveButtonLabel();
     renderActiveForm();
     flashSaved('Updated #' + loaded.id);
-    showToast('Updated record #' + loaded.id + ' in MySQL.', 'ok');
-  }
-
-  async function seedAllSampleDataToDb(options) {
-    if (!appState.dbConnected) return;
-    const silent = Boolean(options && options.silent);
-    const sourceList = sampleRecords.length
-      ? sampleRecords
-      : formsList
-          .filter((def) => Boolean(sampleMap[def.id]))
-          .map((def) => ({
-            formId: def.id,
-            label: null,
-            data: sampleMap[def.id],
-          }));
-
-    const records = [];
-    sourceList.forEach((item) => {
-      const def = getFormDef(item.formId);
-      if (!def) return;
-      const state = mergeSampleIntoState(def, item.data);
-      const ref =
-        state.reportNo || state.poNo || state.prNo || state.dvNo || state.jevNo ||
-        state.serialNo || state.uacsCode || state.glCode || state.itemCode || state.stockNo || '';
-      const party =
-        state.supplier || state.payee || state.claimantName || state.accountTitle ||
-        state.accountOf || state.item || 'Various Payees';
-      const amt =
-        state.grandTotal || state.totalAmount || state.amountDue || state.totalSpent ||
-        state.totalDebit || state.endingBalance || '0';
-      records.push({
-        form_id: def.id,
-        appendix: def.appendix,
-        form_title: def.title,
-        record_label: item.label || suggestRecordLabel(def, state),
-        reference_no: ref,
-        entity_name: state.entityName || '',
-        fund_cluster: state.fundCluster || '',
-        payee_or_party: party,
-        record_date: state.date || state.periodCovered || '',
-        total_amount: amt,
-        data: state,
-      });
-    });
-
-    const res = await apiRequest('api/seed.php', {
-      method: 'POST',
-      body: JSON.stringify({ records }),
-    });
-    await fetchDbRecords();
-    renderRecordsList();
-    if (appState.activeFormId === 'dashboard') {
-      renderDashboard();
-    }
-    if (!silent) {
-      showToast('Seeded ' + res.inserted + ' new record(s) (Total: ' + res.total_records + ').', 'ok');
-    }
+    showToast('Updated record #' + loaded.id + ' in Supabase.', 'ok');
   }
 
   function renderRecordsBreakdown() {
     if (!els.recordsBreakdown) return;
-    const dbSource = appState.dbAllRecords.length ? appState.dbAllRecords : appState.dbRecords;
+    const dbSource = appState.dbRecords;
     const source = appState.dbConnected
       ? dbSource.map((r) => r.form_id)
       : appState.localDrafts
@@ -1396,10 +1304,10 @@
       return;
     }
     if (appState.dbConnected) {
-      const list = appState.dbRecords;
+      const list = filteredRecords(appState.dbRecords, els.recordsSearchInput.value.trim(), els.recordsFilterSelect.value);
       if (!list.length) {
         els.recordsList.innerHTML =
-          '<div class="empty-state">No matching records in MySQL. Click <strong>Save as New</strong> or <strong>Import File</strong> to add records.</div>';
+          '<div class="empty-state">No matching records in Supabase. Click <strong>Save as New</strong> or <strong>Import File</strong> to add records.</div>';
         return;
       }
       els.recordsList.innerHTML = list
@@ -1472,7 +1380,7 @@
     const f = els.recordsFilterSelect.value;
 
     if (appState.dbConnected) {
-      const list = appState.dbDeletedRecords;
+      const list = filteredRecords(appState.dbDeletedRecords, q, f);
       if (!list.length) {
         els.recordsList.innerHTML =
           '<div class="empty-state">No recently deleted records.</div>';
@@ -1551,6 +1459,7 @@
       els.updateRecordBtn.textContent = 'Update #' + loaded.id;
     }
 
+    els.recordLabelInput.parentElement.hidden = def.id === 'dashboard';
     els.recordsModal.hidden = false;
     appState.recordsView = 'active';
     updateRecordsViewButtons();
@@ -1562,7 +1471,8 @@
     }
 
     if (appState.dbConnected) {
-      fetchDbRecords().then(renderRecordsList).catch((err) => showToast(err.message, 'error'));
+      renderRecordsList();
+      fetchDbRecords().then(renderRecordsList).catch((err) => showToast('Refresh failed: ' + err.message, 'error'));
     } else {
       renderRecordsList();
     }
@@ -1676,7 +1586,7 @@
         persistStates();
         renderDashboard();
         flashSaved('Samples Loaded');
-        showToast('Loaded 5-row sample data across all ' + formsList.length + ' forms & Records.', 'ok');
+        showToast(cloud ? 'Samples loaded. Save each form to add it to Supabase.' : 'Loaded samples into forms and local Records.', 'ok');
         return;
       }
 
@@ -1878,18 +1788,13 @@
     async function exportFullBackup() {
       let exportedRecords = [];
       if (appState.dbConnected) {
-        const list = appState.dbAllRecords.length ? appState.dbAllRecords : appState.dbRecords;
-        const full = await Promise.all(
-          list.map((r) => apiRequest('api/forms.php?id=' + r.id).catch(() => null))
-        );
-        exportedRecords = full
-          .filter((res) => res && res.record)
-          .map((res) => ({
-            formId: res.record.form_id,
-            label: res.record.record_label,
-            savedAt: res.record.record_date || res.record.updated_at || '',
-            data: res.record.data || {},
-          }));
+        await fetchDbRecords();
+        exportedRecords = appState.dbRecords.map((row) => ({
+          formId: row.form_id,
+          label: row.record_label,
+          savedAt: row.record_date || row.updated_at,
+          data: row.data,
+        }));
       } else {
         exportedRecords = appState.localDrafts
           .filter((d) => KEPT_FORM_IDS.indexOf(d.formId) !== -1)
@@ -1913,7 +1818,7 @@
       const q = els.recordsSearchInput.value.trim().toLowerCase();
       let rows;
       if (appState.dbConnected) {
-        rows = appState.dbRecords.map((r) => ({
+        rows = filteredRecords(appState.dbRecords, q, f).map((r) => ({
           label: r.record_label,
           appendix: r.appendix,
           title: r.form_title,
@@ -1956,17 +1861,7 @@
 
     async function saveImportedRecordEntry(def, state, label) {
       if (appState.dbConnected) {
-        await apiRequest('api/forms.php', {
-          method: 'POST',
-          body: JSON.stringify({
-            form_id: def.id,
-            appendix: def.appendix,
-            form_title: def.title,
-            record_label: label,
-            data: state,
-          }),
-        });
-        await fetchDbRecords();
+        applyDbChange(await cloud.insert(cloud.record(def, state, label)));
       } else {
         const exists = appState.localDrafts.some((d) => d.formId === def.id && d.name === label);
         if (!exists) {
@@ -1989,30 +1884,19 @@
           const fid = rec.formId || rec.form_id;
           const def = getFormDef(fid);
           if (!def) return;
-          const state = mergeSampleIntoState(def, rec.data || {});
-          const ref = state.reportNo || state.poNo || state.prNo || state.dvNo || state.jevNo || '';
-          const party = state.supplier || state.payee || state.officeSection || 'Various Payees';
-          const amt = state.grandTotal || state.totalAmount || state.amountDue || state.totalDebit || '0';
-          payloadRecords.push({
-            form_id: def.id,
-            appendix: def.appendix,
-            form_title: def.title,
-            record_label: rec.label || rec.name || rec.record_label || suggestRecordLabel(def, state),
-            reference_no: ref,
-            entity_name: state.entityName || '',
-            fund_cluster: state.fundCluster || '',
-            payee_or_party: party,
-            record_date: state.date || state.periodCovered || '',
-            total_amount: amt,
-            data: state,
-          });
+          // Accept a JSON export of the previous MySQL form_records table too.
+          const data = rec.data ?? rec.form_data;
+          const parsed = typeof data === 'string' ? JSON.parse(data) : data;
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            throw new Error('Missing form data for ' + def.appendix);
+          }
+          if (rec.deleted_at) return;
+          const state = mergeSampleIntoState(def, parsed);
+          const label = rec.label || rec.name || rec.record_label || suggestRecordLabel(def, state);
+          payloadRecords.push(cloud.record(def, state, label));
         });
         if (payloadRecords.length) {
-          const res = await apiRequest('api/seed.php', {
-            method: 'POST',
-            body: JSON.stringify({ records: payloadRecords }),
-          });
-          importedCount = Number(res.inserted || 0);
+          importedCount = await cloud.importRows(payloadRecords);
           await fetchDbRecords();
         }
       } else {
@@ -2121,6 +2005,7 @@
               formsList.forEach((def) => {
                 if (parsed.statesByForm[def.id]) {
                   appState.statesByForm[def.id] = mergeSampleIntoState(def, parsed.statesByForm[def.id]);
+                  delete appState.loadedRecordByForm[def.id];
                   appState.lockedByForm[def.id] = false;
                 }
               });
@@ -2166,11 +2051,7 @@
     els.deletedRecordsBtn.addEventListener('click', () => {
       appState.recordsView = appState.recordsView === 'deleted' ? 'active' : 'deleted';
       updateRecordsViewButtons();
-      if (appState.dbConnected) {
-        fetchDbRecords().then(renderRecordsList).catch(() => {});
-      } else {
-        renderRecordsList();
-      }
+      renderRecordsList();
     });
 
     els.sideSearchInput.addEventListener('input', () => {
@@ -2197,11 +2078,7 @@
       openRecordsModal(false);
       els.recordsSearchInput.value = q;
       els.recordsSearchInput.focus();
-      if (appState.dbConnected) {
-        fetchDbRecords().then(renderRecordsList).catch(() => {});
-      } else {
-        renderRecordsList();
-      }
+      renderRecordsList();
       els.sideSearchResults.hidden = true;
     });
 
@@ -2227,11 +2104,7 @@
         openRecordsModal(false);
         els.recordsSearchInput.value = q;
         els.recordsSearchInput.focus();
-        if (appState.dbConnected) {
-          fetchDbRecords().then(renderRecordsList).catch(() => {});
-        } else {
-          renderRecordsList();
-        }
+        renderRecordsList();
         els.sideSearchResults.hidden = true;
       }
     });
@@ -2255,11 +2128,7 @@
         appState.recordsView = 'active';
         updateRecordsViewButtons();
         els.recordsFilterSelect.value = pill.getAttribute('data-filter-form') || '';
-        if (appState.dbConnected) {
-          fetchDbRecords().then(renderRecordsList).catch(() => {});
-        } else {
-          renderRecordsList();
-        }
+        renderRecordsList();
       }
     });
 
@@ -2267,20 +2136,12 @@
     els.recordsSearchInput.addEventListener('input', () => {
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => {
-        if (appState.dbConnected) {
-          fetchDbRecords().then(renderRecordsList).catch(() => {});
-        } else {
-          renderRecordsList();
-        }
+        renderRecordsList();
       }, 220);
     });
 
     els.recordsFilterSelect.addEventListener('change', () => {
-      if (appState.dbConnected) {
-        fetchDbRecords().then(renderRecordsList).catch(() => {});
-      } else {
-        renderRecordsList();
-      }
+      renderRecordsList();
     });
 
     els.saveNewRecordBtn.addEventListener('click', async () => {
@@ -2328,15 +2189,15 @@
       const delDbBtn = e.target.closest('[data-del-db]');
       if (delDbBtn) {
         const id = Number(delDbBtn.getAttribute('data-del-db'));
-        if (!confirm('Move MySQL record #' + id + ' to Recently Deleted?')) return;
+        if (!confirm('Move Supabase record #' + id + ' to Recently Deleted?')) return;
         try {
-          await apiRequest('api/forms.php?id=' + id, { method: 'DELETE' });
+          applyDbChange(await cloud.trash(id));
           Object.keys(appState.loadedRecordByForm).forEach((fid) => {
             if (appState.loadedRecordByForm[fid].id === id) {
               delete appState.loadedRecordByForm[fid];
             }
           });
-          await fetchDbRecords();
+          persistStates();
           updateSaveButtonLabel();
           renderRecordsList();
           showToast('Moved record #' + id + ' to Recently Deleted.', 'ok');
@@ -2350,8 +2211,7 @@
       if (restoreDbBtn) {
         const id = Number(restoreDbBtn.getAttribute('data-restore-db'));
         try {
-          await apiRequest('api/forms.php?restore=' + id, { method: 'POST' });
-          await fetchDbRecords();
+          applyDbChange(await cloud.restore(id));
           renderRecordsList();
           showToast('Restored record #' + id + '.', 'ok');
         } catch (err) {
@@ -2363,10 +2223,9 @@
       const purgeDbBtn = e.target.closest('[data-purge-db]');
       if (purgeDbBtn) {
         const id = Number(purgeDbBtn.getAttribute('data-purge-db'));
-        if (!confirm('Permanently delete MySQL record #' + id + '? This cannot be undone.')) return;
+        if (!confirm('Permanently delete Supabase record #' + id + '? This cannot be undone.')) return;
         try {
-          await apiRequest('api/forms.php?id=' + id + '&purge=1', { method: 'DELETE' });
-          await fetchDbRecords();
+          applyDbChange(await cloud.purge(id), true);
           renderRecordsList();
           showToast('Record #' + id + ' permanently deleted.', 'ok');
         } catch (err) {
@@ -2424,13 +2283,26 @@
     });
   }
 
-  function init() {
+  async function init() {
+    cloud = await global.setupAccount();
+    appState.dbConnected = Boolean(cloud);
+    els.recordsModalSub.textContent = cloud
+      ? 'Your private Supabase records'
+      : 'Local drafts saved in this browser';
+    if (cloud) els.saveIndicator.title = 'Tab draft only. Use Save to DB to store changes in Supabase.';
     populateFilterDropdown();
     loadStorage();
+    global.addEventListener('pagehide', flushStatePersistence);
     updateRecordsBadge();
     bindEvents();
     renderActiveForm();
-    detectBackend();
+    if (cloud) {
+      try {
+        await fetchDbRecords();
+      } catch (err) {
+        showToast('Supabase unavailable. Open Records to retry. ' + err.message, 'error');
+      }
+    }
   }
 
   init();
