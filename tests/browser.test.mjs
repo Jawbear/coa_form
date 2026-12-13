@@ -88,6 +88,12 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   await wait('#loginSubmit:enabled');
   assert.equal(await page.title(), 'Sign in · COA Forms Portal');
   assert.equal(await page.textContent('.login-product strong'), 'COA Forms Portal');
+  for (const size of [16, 32, 48, 180]) {
+    const href = await page.locator(`link[sizes="${size}x${size}"]`).getAttribute('href');
+    const png = await readFile('dist/' + href);
+    assert.equal(png.readUInt32BE(16), size);
+    assert.equal(png.readUInt32BE(20), size);
+  }
   assert.equal(await page.locator('.app-shell').count(), 0);
   await page.fill('[name="email"]', user.email);
   await page.fill('[name="password"]', 'invalid');
