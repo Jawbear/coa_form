@@ -791,6 +791,23 @@ select option {
 }
 #accountDialog::backdrop { background: rgba(2, 12, 8, 0.75); }
 #accountInfo { line-height: 1.6; overflow-wrap: anywhere; }
+#accountDialog:has(#adminPanel:not([hidden])) { width: min(520px, 94vw); }
+#adminHeading { margin: 0; font-size: 15px; }
+#accountList { margin-top: 12px; }
+.role-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--ui-border-strong);
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.role-row small { display: block; color: var(--ui-muted); margin-top: 2px; }
+.role-row button { flex-shrink: 0; }
+#accountDialog .modal-body { overflow-y: auto; }
+#ownerFilter[hidden] { display: none; }
 #accountDialog [hidden], .save-draft-row[hidden], #updateRecordBtn[hidden] { display: none; }
 #accountError { color: #fca5a5; font-size: 13px; }
 .db-badge.db-supabase {

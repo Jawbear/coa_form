@@ -12,8 +12,9 @@ test('records are private and only trashed records can be purged', async (t) => 
     create role anon;
     create role authenticated;
     create schema auth;
-    create table auth.users (id uuid primary key);
-    insert into auth.users values ('${a}'), ('${b}');
+    create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz, deleted_at timestamptz);
+    insert into auth.users values ('${a}', 'a@example.test', now(), null),
+      ('${b}', 'b@example.test', now(), null);
     create function auth.uid() returns uuid language sql stable as $$
       select current_setting('request.jwt.claim.sub', true)::uuid
     $$;
@@ -21,7 +22,9 @@ test('records are private and only trashed records can be purged', async (t) => 
   `);
   await db.exec(await readFile('supabase/migrations/202612130001_form_records.sql', 'utf8'));
   await db.exec(await readFile('supabase/migrations/202612130002_workspaces.sql', 'utf8'));
+  await db.exec(await readFile('supabase/migrations/202612130003_roles.sql', 'utf8'));
   await db.exec('set role anon');
+  await assert.rejects(db.query('select * from gam_accounts()'), /permission denied/);
   await assert.rejects(db.query('select * from form_records'), /permission denied/);
   await assert.rejects(db.query('select * from form_workspaces'), /permission denied/);
   await db.exec(`set role authenticated; set request.jwt.claim.sub = '${a}'`);
@@ -35,7 +38,11 @@ test('records are private and only trashed records can be purged', async (t) => 
   const row = (await db.query(insert)).rows[0];
   assert.equal(row.owner_id, a);
   assert.equal(row.form_data.items[0].quantity, 5);
-  await assert.rejects(db.query(`update form_records set owner_id = '${b}'`), /row-level security/);
+  await assert.rejects(db.query(`update form_records set owner_id = '${b}'`), /permission denied/);
+  await assert.rejects(db.query(`insert into gam_private.admins values ('${a}')`), /permission denied/);
+  await assert.rejects(db.query(`select gam_set_admin('${a}', true)`), /Admin access required/);
+  assert.deepEqual((await db.query('select email, is_admin from gam_accounts()')).rows,
+    [{ email: 'a@example.test', is_admin: false }]);
   assert.equal((await db.query('delete from form_records')).affectedRows, 0);
   await db.exec(`set request.jwt.claim.sub = '${b}'`);
   assert.equal((await db.query('select * from form_workspaces')).rows.length, 0);
@@ -53,4 +60,25 @@ test('records are private and only trashed records can be purged', async (t) => 
   assert.equal((await db.query('delete from form_records')).affectedRows, 0);
   await db.exec(`set request.jwt.claim.sub = '${a}'`);
   assert.equal((await db.query('delete from form_records')).affectedRows, 1);
+
+  await db.query(insert);
+  await db.exec(`reset role; insert into gam_private.admins values ('${b}');
+    set role authenticated; set request.jwt.claim.sub = '${b}'`);
+  assert.equal((await db.query('select * from gam_accounts()')).rows.length, 2);
+  assert.deepEqual((await db.query('select owner_id from form_workspaces')).rows, [{owner_id:b}]);
+  assert.equal((await db.query('select * from form_records')).rows[0].owner_id, a);
+  await assert.rejects(db.query(`update form_records set owner_id = '${b}'`), /permission denied/);
+  assert.equal((await db.query("update form_records set record_label = 'Checked'")).affectedRows, 1);
+  assert.equal((await db.query('delete from form_records')).affectedRows, 0);
+  assert.equal((await db.query(trash)).affectedRows, 1);
+  assert.equal((await db.query('update form_records set deleted_at = null')).affectedRows, 1);
+  await db.query(trash);
+  assert.equal((await db.query('delete from form_records')).affectedRows, 1);
+  await assert.rejects(db.query(`select gam_set_admin('${b}', false)`), /another account/);
+  await db.query(`select gam_set_admin('${a}', true)`);
+  await db.exec(`set request.jwt.claim.sub = '${a}'`);
+  await db.query(`select gam_set_admin('${b}', false)`);
+  await db.exec(`set request.jwt.claim.sub = '${b}'`);
+  await assert.rejects(db.query(`select gam_set_admin('${a}', false)`), /Admin access required/);
+  assert.equal((await db.query('select * from gam_accounts()')).rows.length, 1);
 });

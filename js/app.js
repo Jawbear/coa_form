@@ -56,6 +56,7 @@
     saveNewRecordBtn: document.getElementById('saveNewRecordBtn'),
     recordsSearchInput: document.getElementById('recordsSearchInput'),
     recordsFilterSelect: document.getElementById('recordsFilterSelect'),
+    ownerFilter: document.getElementById('ownerFilter'),
     recordsBreakdown: document.getElementById('recordsBreakdown'),
     deletedRecordsBtn: document.getElementById('deletedRecordsBtn'),
     deletedRecordsCount: document.getElementById('deletedRecordsCount'),
@@ -97,6 +98,14 @@
       const draft = row?.draft || {};
       appState.statesByForm = draft.statesByForm || {};
       appState.loadedRecordByForm = draft.loadedRecordByForm || {};
+      if (!cloud.isAdmin) {
+        for (const id of KEPT_FORM_IDS) {
+          if (editingAnotherOwner(id)) {
+            delete appState.loadedRecordByForm[id];
+            delete appState.statesByForm[id];
+          }
+        }
+      }
       appState.lockedByForm = draft.lockedByForm || {};
       appState.pagePrefsByForm = draft.pagePrefsByForm || {};
       appState.autoCalc = draft.autoCalc !== false;
@@ -381,11 +390,21 @@
     return String(v || '').trim().toLowerCase().replace(/s+/g, ' ');
   }
 
+  function editingAnotherOwner(formId) {
+    const owner = appState.loadedRecordByForm[formId]?.ownerId;
+    return Boolean(owner && owner !== cloud.userId);
+  }
+
+  function ownerLabel(row) {
+    if (!cloud.isAdmin) return '';
+    return ' · ' + (cloud.ownerNames.get(row.owner_id) || row.owner_id || 'Unknown owner');
+  }
+
   function findRecordByRef(formId, refValue) {
     const ref = normalizeRef(refValue);
     if (!ref) return null;
     const pool = (appState.dbRecords)
-      .filter((r) => (r.form_id || r.formId) === formId);
+      .filter((r) => r.owner_id === cloud.userId && r.form_id === formId);
     const sorted = pool.slice().sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
     const candidatesOf = (r) => {
       const d = r.data || r.state || {};
@@ -404,6 +423,11 @@
   }
 
   function syncLinkedRefs(sourceFormId, sourceState) {
+    // Never propagate references between different people's forms.
+    if (KEPT_FORM_IDS.some(editingAnotherOwner)) {
+      persistStates();
+      return;
+    }
     const prNo = String(sourceState.prNo || '').trim();
     const poNo = String(sourceState.poNo || '').trim();
     const dvNo = String(sourceState.dvNo || '').trim();
@@ -542,7 +566,7 @@
     const visibleForms = formsList.filter((f) => DASHBOARD_FORM_IDS.indexOf(f.id) !== -1);
     const recordCount = appState.dbRecords.length;
     const storageLabel = 'Supabase';
-    const storageSub = 'Private records';
+    const storageSub = cloud.isAdmin ? 'All saved records' : 'My records';
 
     const cards = visibleForms
       .map((form) => {
@@ -596,7 +620,7 @@
             const rec = item;
             const visual = getFormVisual(rec.form_id);
             const appendix = String(rec.appendix || '').replace('Appendix ', 'App. ');
-            const meta = [appendix, '#' + rec.id, rec.reference_no].filter(Boolean).join(' • ');
+            const meta = [appendix, '#' + rec.id, rec.reference_no].filter(Boolean).join(' • ') + ownerLabel(rec);
             return (
               '<button type="button" class="dash-recent-item dash-accent-' + visual.accent + '" data-open-record="' + esc(String(rec.id)) + '">' +
               '<span class="dash-recent-icon">' + visual.icon + '</span>' +
@@ -651,11 +675,12 @@
   }
 
   function autoFillLinks(def, state) {
+    if (editingAnotherOwner(def.id)) return;
     try {
       const prNo = String(state.prNo || '').trim();
       const poNo = String(state.poNo || '').trim();
       const dvNo = String(state.dvNo || '').trim();
-      const pool = appState.dbRecords;
+      const pool = appState.dbRecords.filter((row) => row.owner_id === cloud.userId);
       const byForm = (formId) => pool.filter(r => (r.form_id||r.formId) === formId).map(r => ({ rec:r, d:r.data||r.state||{} }));
 
       if (def.id === 'appendix60') {
@@ -869,9 +894,9 @@
 
   function setDbRecords(records) {
     refreshSeq++;
-    els.dbStatusBadge.textContent = 'Supabase';
+    els.dbStatusBadge.textContent = cloud.isAdmin ? 'Supabase · Admin' : 'Supabase · User';
     els.dbStatusBadge.className = 'db-badge db-supabase';
-    els.recordsModalSub.textContent = 'Your private Supabase records';
+    els.recordsModalSub.textContent = cloud.isAdmin ? 'All accounts · New records are saved under your account' : 'Your saved records';
     records.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at) || b.id - a.id);
     appState.dbRecords = records.filter((row) => !row.deleted_at);
     appState.dbDeletedRecords = records.filter((row) => row.deleted_at);
@@ -888,7 +913,7 @@
   async function fetchDbRecords() {
     const seq = ++refreshSeq;
     try {
-      const records = await cloud.list();
+      const records = await cloud.list(cloud.isAdmin ? null : cloud.userId);
       if (seq === refreshSeq) setDbRecords(records);
     } catch (err) {
       if (seq === refreshSeq) {
@@ -900,11 +925,12 @@
     }
   }
 
-  function filteredRecords(records, query, formId) {
+  function filteredRecords(records, query, formId, ownerId) {
     return records.filter((row) => {
+      if (ownerId && row.owner_id !== ownerId) return false;
       if (formId && row.form_id !== formId) return false;
       if (!query) return true;
-      const text = [row.record_label, row.appendix, row.form_title, row.reference_no,
+      const text = [row.record_label, ownerLabel(row), row.appendix, row.form_title, row.reference_no,
         row.entity_name, row.payee_or_party, row.fund_cluster, row.record_date,
         Number(row.total_amount).toFixed(2), JSON.stringify(row.data)].join(' ');
       return searchMatchesText(text, query);
@@ -928,7 +954,7 @@
       def.createInitialState(),
       rec.data || {}
     );
-    appState.loadedRecordByForm[def.id] = { id: rec.id, label: rec.record_label };
+    appState.loadedRecordByForm[def.id] = { id: rec.id, label: rec.record_label, ownerId: rec.owner_id };
     appState.lockedByForm[def.id] = false;
     appState.activeFormId = def.id;
     syncLinkedRefs(def.id, appState.statesByForm[def.id]);
@@ -978,7 +1004,7 @@
         .map((rec) => ({
           kind: 'db',
           id: rec.id,
-          label: rec.record_label,
+          label: rec.record_label + ownerLabel(rec),
           appendix: rec.appendix,
           amount: Number(rec.total_amount || 0),
         }));
@@ -1020,7 +1046,7 @@
 
     const res = await cloud.insert(cloud.record(def, state, label));
     applyDbChange(res);
-    appState.loadedRecordByForm[def.id] = { id: res.id, label };
+    appState.loadedRecordByForm[def.id] = { id: res.id, label, ownerId: cloud.userId };
     syncLinkedRefs(def.id, state);
     updateSaveButtonLabel();
     renderActiveForm();
@@ -1031,6 +1057,8 @@
     const def = getActiveFormDef();
     const loaded = appState.loadedRecordByForm[def.id];
     if (!loaded || !loaded.id) return;
+    if (editingAnotherOwner(def.id) && !confirm('Update record #' + loaded.id + ' for ' +
+        (cloud.ownerNames.get(loaded.ownerId) || loaded.ownerId) + '?')) return;
     const state = getActiveState();
     if (appState.autoCalc && typeof def.recalculate === 'function') {
       def.recalculate(state);
@@ -1079,7 +1107,7 @@
       renderDeletedRecordsList();
       return;
     }
-    const list = filteredRecords(appState.dbRecords, els.recordsSearchInput.value.trim(), els.recordsFilterSelect.value);
+    const list = filteredRecords(appState.dbRecords, els.recordsSearchInput.value.trim(), els.recordsFilterSelect.value, els.ownerFilter.value);
     if (!list.length) {
       els.recordsList.innerHTML =
         '<div class="empty-state">No matching records in Supabase. Click <strong>Save as New</strong> or <strong>Import File</strong> to add records.</div>';
@@ -1097,7 +1125,7 @@
           esc(rec.appendix + ' (' + rec.form_title + ')') +
           (rec.reference_no ? ' &bull; Ref: ' + esc(rec.reference_no) : '') +
           amtText +
-          ' &bull; ' + esc(rec.updated_at || '') +
+          ' &bull; ' + esc(rec.updated_at || '') + esc(ownerLabel(rec)) +
           '</div>' +
           '</div>' +
           '<div class="draft-actions">' +
@@ -1114,7 +1142,7 @@
     const q = els.recordsSearchInput.value.trim().toLowerCase();
     const f = els.recordsFilterSelect.value;
 
-    const list = filteredRecords(appState.dbDeletedRecords, q, f);
+    const list = filteredRecords(appState.dbDeletedRecords, q, f, els.ownerFilter.value);
     if (!list.length) {
       els.recordsList.innerHTML =
         '<div class="empty-state">No recently deleted records.</div>';
@@ -1131,7 +1159,7 @@
           '<div class="draft-meta-sub">' +
           esc(rec.appendix + ' (' + rec.form_title + ')') +
           amtText +
-          ' &bull; Deleted ' + esc(rec.deleted_at || '') +
+          ' &bull; Deleted ' + esc(rec.deleted_at || '') + esc(ownerLabel(rec)) +
           '</div>' +
           '</div>' +
           '<div class="draft-actions">' +
@@ -1738,6 +1766,7 @@
       }, 220);
     });
 
+    els.ownerFilter.addEventListener('change', renderRecordsList);
     els.recordsFilterSelect.addEventListener('change', () => {
       renderRecordsList();
     });
@@ -1835,7 +1864,7 @@
   }
 
   async function init() {
-    els.recordsModalSub.textContent = 'Your private Supabase records';
+    cloud.refreshRecords = fetchDbRecords;
     populateFilterDropdown();
     await loadWorkspace();
     cloud.flush = flush;

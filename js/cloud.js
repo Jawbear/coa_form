@@ -18,7 +18,7 @@
 
     const table = () => client.from('form_records');
     const workspace = () => client.from('form_workspaces');
-    const columns = 'id,form_id,appendix,form_title,record_label,reference_no,entity_name,' +
+    const columns = 'id,owner_id,form_id,appendix,form_title,record_label,reference_no,entity_name,' +
       'fund_cluster,payee_or_party,record_date,total_amount,deleted_at,updated_at,data:form_data';
 
     async function result(request) {
@@ -27,13 +27,14 @@
       return data;
     }
 
-    async function list() {
+    async function list(ownerId) {
       // Seek by ID so even a project with a low Data API row cap returns every page.
       const rows = [];
       let last = 0;
       for (;;) {
-        const { data, error, count } = await table().select(columns, { count: 'exact' })
-          .gt('id', last).order('id').limit(250);
+        const query = table().select(columns, { count: 'exact' }).gt('id', last).order('id').limit(250);
+        if (ownerId) query.eq('owner_id', ownerId);
+        const { data, error, count } = await query;
         if (error) throw error;
         rows.push(...data);
         if (!data.length || data.length === count) break;
@@ -65,6 +66,8 @@
     const one = (request) => result(request.select(columns).single());
     return {
       auth: client.auth,
+      accounts: () => result(client.rpc('gam_accounts')),
+      setAdmin: (target_id, make_admin) => result(client.rpc('gam_set_admin', { target_id, make_admin })),
       loadWorkspace: () => result(workspace().select('draft,revision').maybeSingle()),
       async saveWorkspace(draft, revision) {
         const write = revision
@@ -85,7 +88,7 @@
       restore: (id) => one(table().update({ deleted_at: null }).eq('id', id).not('deleted_at', 'is', null)),
       purge: (id) => result(table().delete().eq('id', id).not('deleted_at', 'is', null).select('id').single()),
       async importRows(rows) {
-        const existing = await list();
+        const existing = await list(this.userId);
         const key = (row) => row.form_id + '|' + row.record_label;
         const seen = new Set(existing.map(key));
         const pending = rows.filter((row) => {

@@ -85,10 +85,96 @@
 
     const dialog = document.getElementById('accountDialog');
     const signOut = document.getElementById('signOutBtn');
-    document.getElementById('dbStatusBadge').onclick = () => dialog.showModal();
+    cloud.userId = user.id;
+    const badge = document.getElementById('dbStatusBadge');
+    const panel = document.getElementById('adminPanel');
+    const list = document.getElementById('accountList');
+    const accountError = document.getElementById('accountError');
+    const owners = document.getElementById('ownerFilter');
+    const roleName = (admin) => admin ? 'Admin' : 'User';
+    async function refreshAccounts() {
+      const accounts = await cloud.accounts();
+      const current = accounts.find((account) => account.user_id === user.id);
+      if (!current) throw new Error('Unable to verify account access.');
+      cloud.isAdmin = current.is_admin;
+      cloud.ownerNames = new Map(accounts.map((account) => [account.user_id, account.email]));
+      badge.textContent = 'Supabase · ' + roleName(cloud.isAdmin);
+      document.getElementById('accountInfo').textContent = user.email + ' · ' + roleName(cloud.isAdmin);
+      panel.hidden = owners.hidden = !cloud.isAdmin;
+      list.replaceChildren();
+      const selected = owners.value;
+      owners.replaceChildren(new Option('All record owners', ''));
+      if (!cloud.isAdmin) return;
+      for (const account of accounts) {
+        const self = account.user_id === user.id;
+        const email = account.email || account.user_id;
+        owners.add(new Option(self ? 'My records' : email, account.user_id));
+        const row = document.createElement('div');
+        row.className = 'role-row';
+        const identity = document.createElement('div');
+        identity.textContent = email + (self ? ' (you)' : '');
+        const role = document.createElement('small');
+        role.textContent = roleName(account.is_admin) + (account.confirmed ? '' : ' · Email unconfirmed');
+        identity.append(role);
+        row.append(identity);
+        if (!self && (account.confirmed || account.is_admin)) {
+          const button = document.createElement('button');
+          button.className = 'btn btn-secondary btn-sm';
+          button.textContent = account.is_admin ? 'Make User' : 'Make Admin';
+          button.onclick = async () => {
+            const question = account.is_admin
+              ? 'Remove Admin access for ' + email + '? They will only have access to their own records.'
+              : 'Give ' + email + ' Admin access to all saved records and role management?';
+            if (!confirm(question)) return;
+            button.disabled = true;
+            accountError.hidden = true;
+            try {
+              await cloud.setAdmin(account.user_id, !account.is_admin);
+              await refreshAccounts();
+            } catch (err) {
+              accountError.textContent = err.message;
+              accountError.hidden = false;
+              button.disabled = false;
+            }
+          };
+          row.append(button);
+        }
+        list.append(row);
+      }
+      if (cloud.ownerNames.has(selected)) owners.value = selected;
+    }
+
+    try {
+      await refreshAccounts();
+    } catch {
+      // No records or privileged actions until role verification succeeds.
+      document.querySelector('.app-shell').remove();
+      dialog.querySelector('h2').textContent = 'Cannot verify account access';
+      accountError.textContent = 'Check your connection and reload the page to try again.';
+      accountError.hidden = false;
+      document.getElementById('closeAccount').remove();
+      dialog.oncancel = (event) => event.preventDefault();
+      signOut.onclick = async () => {
+        await cloud.auth.signOut({ scope: 'local' });
+        global.location.reload();
+      };
+      dialog.showModal();
+      return null;
+    }
+    badge.onclick = async () => {
+      accountError.hidden = true;
+      dialog.showModal();
+      try {
+        const previous = cloud.isAdmin;
+        await refreshAccounts();
+        if (previous !== cloud.isAdmin) await cloud.refreshRecords?.();
+      } catch (err) {
+        panel.hidden = true;
+        accountError.textContent = err.message;
+        accountError.hidden = false;
+      }
+    };
     document.getElementById('closeAccount').onclick = () => dialog.close();
-    document.getElementById('accountInfo').textContent = 'Signed in as ' + user.email +
-      '. Drafts and settings are saved to Supabase. Use Save to DB to add a record.';
 
     function lock() {
       if (cloud.signedOut) return;

@@ -22,6 +22,11 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   let failWrite = false;
   let invalidSession = false;
   let databaseRequests = 0;
+  let admin = false;
+  const other = {
+    user_id: '00000000-0000-4000-8000-000000000002',
+    email: 'other@example.test', confirmed: true, is_admin: false,
+  };
   await page.route('**/*', async (route) => {
     const req = route.request();
     const { pathname, searchParams, host } = new URL(req.url());
@@ -48,6 +53,17 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
     assert.equal(req.headers().authorization, 'Bearer ' + jwt);
     assert.equal(req.headers().apikey, 'sb_publishable_test');
     const method = req.method();
+    if (pathname === '/rest/v1/rpc/gam_accounts') {
+      const me = { user_id: user.id, email: user.email, is_admin: admin, confirmed: true };
+      return route.fulfill({ json: admin ? [me, other] : [me] });
+    }
+    if (pathname === '/rest/v1/rpc/gam_set_admin') {
+      assert.equal(admin, true);
+      const change = req.postDataJSON();
+      assert.equal(change.target_id, other.user_id);
+      other.is_admin = change.make_admin;
+      return route.fulfill({ status: 204 });
+    }
     if (pathname === '/rest/v1/form_workspaces') {
       if (method === 'GET') return route.fulfill({ json: workspace ? [workspace] : [] });
       if (failWrite) return route.fulfill({ status: 403, json: { message: 'Storage unavailable' } });
@@ -61,12 +77,12 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
       const rows = req.postDataJSON();
       assert.equal(rows.length, 1);
       const { form_data, ...fields } = rows[0];
-      row = { id: 2, updated_at: new Date().toISOString(), ...fields, data: form_data };
+      row = { id: 2, owner_id: user.id, updated_at: new Date().toISOString(), ...fields, data: form_data };
       return route.fulfill({ status: 201, body: '' });
     }
     if (method === 'POST' || method === 'PATCH') {
       const { form_data, ...fields } = req.postDataJSON();
-      row = { id: 1, updated_at: new Date().toISOString(), ...row, ...fields, data: form_data || row?.data };
+      row = { id: 1, owner_id: user.id, updated_at: new Date().toISOString(), ...row, ...fields, data: form_data || row?.data };
     }
     if (method === 'DELETE') {
       assert.equal(searchParams.get('deleted_at'), 'not.is.null');
@@ -110,6 +126,10 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   await wait('#formNav [data-form-id="appendix61"]');
   assert.equal(await page.textContent('#recordsCount'), '0');
   assert.equal(await page.textContent('.brand-title'), 'COA Forms Portal');
+  assert.equal(await page.textContent('#dbStatusBadge'), 'Supabase · User');
+  await click('#dbStatusBadge');
+  assert.equal(await page.isVisible('#adminPanel'), false);
+  await click('#closeAccount');
   assert.equal(await page.title(), 'COA Forms Portal · Government Accounting Forms');
   await click('#formNav [data-form-id="appendix61"]');
   await wait('#saveIndicator:has-text("Draft saved")');
@@ -194,11 +214,29 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   assert.equal(await page.locator('.app-shell').count(), 0);
   assert.equal(await page.evaluate(() => JSON.stringify(localStorage).includes('Fixture supplier')), false);
   assert.equal(await page.evaluate(() => JSON.stringify(sessionStorage).includes('Fixture supplier')), false);
+  admin = true;
+  row.owner_id = other.user_id;
   await page.fill('[name="email"]', user.email);
   await page.fill('[name="password"]', 'fixture');
   await click('#loginSubmit');
   await wait('#formNav [data-form-id="appendix61"]');
   await wait('[data-open-record]:has-text("Voucher")');
+  await wait('#dbStatusBadge:has-text("Admin")');
+  await click('#dbStatusBadge');
+  await click('#accountList button:has-text("Make Admin")');
+  await wait('#accountList button:has-text("Make User")');
+  assert.equal(other.is_admin, true);
+  await click('#accountList button:has-text("Make User")');
+  await wait('#accountList button:has-text("Make Admin")');
+  assert.equal(other.is_admin, false);
+  await click('#closeAccount');
+  await click('#recordsBtn');
+  await wait('.draft-meta-sub:has-text("other@example.test")');
+  await page.selectOption('#ownerFilter', user.id);
+  await wait('#recordsList .empty-state');
+  await page.selectOption('#ownerFilter', other.user_id);
+  await wait('[data-load-db]');
+  await click('#closeRecordsModalBtn');
   invalidSession = true;
   await page.reload();
   await wait('#loginError');
