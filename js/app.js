@@ -618,7 +618,7 @@
       '<section class="dash-hero">' +
       '<div class="dash-aurora" aria-hidden="true"><span></span><span></span><span></span></div>' +
       '<div class="dash-hero-top">' +
-      '<div class="dash-eyebrow"><span class="dash-eyebrow-dot"></span>COA GAM Forms Suite</div>' +
+      '<div class="dash-eyebrow"><span class="dash-eyebrow-dot"></span>COA Forms Portal</div>' +
       '<div class="dash-date"><span class="dash-live-dot"></span>' + esc(today) + '</div>' +
       '</div>' +
       '<h2 class="dash-main-title">Document Dashboard</h2>' +
@@ -1467,14 +1467,14 @@
       }));
 
       const payload = {
-        type: 'nexus-gam-backup',
+        type: 'coa-forms-portal-backup',
         version: 2,
         exportedAt: new Date().toISOString(),
         statesByForm: appState.statesByForm,
         records: exportedRecords,
       };
       const stamp = new Date().toISOString().slice(0, 10);
-      downloadTextFile('nexus-gam-backup-' + stamp + '.json', JSON.stringify(payload, null, 2), 'application/json');
+      downloadTextFile('coa-forms-portal-backup-' + stamp + '.json', JSON.stringify(payload, null, 2), 'application/json');
       showToast('Exported full backup (' + exportedRecords.length + ' records & all forms).', 'ok');
     }
 
@@ -1496,7 +1496,7 @@
         rows.map((r) => [r.label, r.appendix, r.title, r.ref, r.party, r.date, r.amount].map(csvCell).join(','))
       );
       const stamp = new Date().toISOString().slice(0, 10);
-      downloadTextFile('nexus-gam-records-' + stamp + '.csv', '\uFEFF' + lines.join('\r\n'), 'text/csv;charset=utf-8');
+      downloadTextFile('coa-forms-portal-records-' + stamp + '.csv', '\uFEFF' + lines.join('\r\n'), 'text/csv;charset=utf-8');
       showToast('Exported ' + rows.length + ' record(s) to CSV.', 'ok');
     }
 
@@ -1603,7 +1603,7 @@
               ? parsed.records
               : null;
 
-          if (parsed && (parsed.type === 'nexus-gam-backup' || parsed.statesByForm || backupList)) {
+          if (parsed && (parsed.type === 'coa-forms-portal-backup' || parsed.type === 'nexus-gam-backup' || parsed.statesByForm || backupList)) {
             if (parsed.statesByForm && typeof parsed.statesByForm === 'object') {
               formsList.forEach((def) => {
                 if (parsed.statesByForm[def.id]) {

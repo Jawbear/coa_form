@@ -86,6 +86,8 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   const wait = (selector) => page.locator(selector).waitFor();
   await page.goto('https://forms.test/index.html');
   await wait('#loginSubmit:enabled');
+  assert.equal(await page.title(), 'Sign in · COA Forms Portal');
+  assert.equal(await page.textContent('.login-product strong'), 'COA Forms Portal');
   assert.equal(await page.locator('.app-shell').count(), 0);
   await page.fill('[name="email"]', user.email);
   await page.fill('[name="password"]', 'invalid');
@@ -101,6 +103,8 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   await wait('#dbStatusBadge:has-text("Supabase")');
   await wait('#formNav [data-form-id="appendix61"]');
   assert.equal(await page.textContent('#recordsCount'), '0');
+  assert.equal(await page.textContent('.brand-title'), 'COA Forms Portal');
+  assert.equal(await page.title(), 'COA Forms Portal · Government Accounting Forms');
   await click('#formNav [data-form-id="appendix61"]');
   await wait('#saveIndicator:has-text("Draft saved")');
   failWrite = true;
@@ -145,6 +149,8 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   await click('#exportJsonBtn');
   await wait('#toastBanner:has-text("Exported full backup")');
   const backup = JSON.parse(await readFile(await (await download).path(), 'utf8'));
+  assert.match((await download).suggestedFilename(), /^coa-forms-portal-backup-/);
+  assert.equal(backup.type, 'coa-forms-portal-backup');
   assert.equal(backup.records[0].data.poNo, 'PO-555');
   await click('#recordsBtn');
   await click('[data-del-db]');

@@ -81,7 +81,7 @@
     const template = document.getElementById('workspaceTemplate');
     document.getElementById('loginPage').replaceWith(template.content);
     template.remove();
-    document.title = 'Nexus GAM · Government Accounting Forms';
+    document.title = 'COA Forms Portal · Government Accounting Forms';
 
     const dialog = document.getElementById('accountDialog');
     const signOut = document.getElementById('signOutBtn');
