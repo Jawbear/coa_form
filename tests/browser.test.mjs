@@ -127,6 +127,19 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   assert.equal(await page.textContent('#recordsCount'), '0');
   assert.equal(await page.textContent('.brand-title'), 'COA Forms Portal');
   assert.equal(await page.textContent('#dbStatusBadge'), 'Supabase · User');
+  assert.equal(await page.isVisible('#printPdfBtn'), false);
+  await page.setViewportSize({width: 390, height: 844});
+  await click('#openSidebarBtn');
+  await click('#formNav [data-form-id="appendix32"]');
+  await wait('#printPdfBtn');
+  assert.equal(await page.isVisible('#sidebar'), false);
+  await click('#optionsBtn');
+  await wait('#orientationSelect');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.isVisible('#optionsPanel'), false);
+  await click('#openSidebarBtn');
+  await click('#formNav [data-form-id="dashboard"]');
+  await page.setViewportSize({width: 1440, height: 960});
   await click('#dbStatusBadge');
   assert.equal(await page.isVisible('#adminPanel'), false);
   await click('#closeAccount');
@@ -140,7 +153,9 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   await click('#saveIndicator');
   await wait('#saveIndicator:has-text("Draft saved")');
   assert.equal(workspace.draft.statesByForm.appendix61.poNo, 'PO-555');
+  await click('#optionsBtn');
   await page.selectOption('#paperSizeSelect', 'legal');
+  await click('#optionsBtn');
   await page.fill('[data-path="supplier"]', 'Fixture supplier');
   await page.fill('[data-path="items.0.quantity"]', '2');
   await page.fill('[data-path="items.0.unitCost"]', '4000');
@@ -160,6 +175,7 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   await wait('#saveIndicator:has-text("Draft saved")');
   assert.equal(workspace.draft.pagePrefsByForm.appendix61.paper, 'legal');
   await page.fill('[data-path="supplier"]', 'Draft only');
+  await click('#optionsBtn');
   await click('#unlockEditBtn');
   await wait('#saveIndicator:has-text("Draft saved")');
   assert.equal(row.data.supplier, 'Fixture supplier');
@@ -169,6 +185,7 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   assert.equal(await page.inputValue('[data-path="supplier"]'), 'Draft only');
   assert.equal(await page.inputValue('#paperSizeSelect'), 'legal');
   assert.ok(await page.isDisabled('[data-path="supplier"]'));
+  await click('#optionsBtn');
   await click('#unlockEditBtn');
   await click('#formNav [data-form-id="dashboard"]');
   const download = page.waitForEvent('download');
@@ -239,11 +256,14 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   await click('#closeRecordsModalBtn');
   for (const id of ['appendix60', 'appendix32', 'appendix61']) {
     await click('#formNav [data-form-id="' + id + '"]');
+    await click('#optionsBtn');
     await page.selectOption('#paperSizeSelect', 'A4');
     await click('#loadSampleBtn');
     await page.evaluate(() => document.fonts.ready);
     for (const orientation of ['landscape', 'portrait']) {
+      await click('#optionsBtn');
       await page.selectOption('#orientationSelect', orientation);
+      await click('#optionsBtn');
       const pdf = (await page.pdf({ preferCSSPageSize: true })).toString('latin1');
       assert.equal(pdf.match(/\/Type \/Page\b/g)?.length, 1, id + ' ' + orientation);
       const [, w, h] = pdf.match(/\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)\]/);

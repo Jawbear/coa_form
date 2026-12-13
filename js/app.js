@@ -13,16 +13,16 @@
   const { autoResizeTextarea, esc, formatNumberInputWithCaret, formatMoneyInput } = global.GamUtils;
 
   const els = {
+    optionsBtn: document.getElementById('optionsBtn'),
+    workspaceBar: document.getElementById('workspaceBar'),
     sidebar: document.getElementById('sidebar'),
     formNav: document.getElementById('formNav'),
-    availableFormsLabel: document.getElementById('availableFormsLabel'),
     openSidebarBtn: document.getElementById('openSidebarBtn'),
     closeSidebarBtn: document.getElementById('closeSidebarBtn'),
     toolbarAppendix: document.getElementById('toolbarAppendix'),
     toolbarTitle: document.getElementById('toolbarTitle'),
     saveIndicator: document.getElementById('saveIndicator'),
     dbStatusBadge: document.getElementById('dbStatusBadge'),
-    pdfLockBadge: document.getElementById('pdfLockBadge'),
     paperSizeSelect: document.getElementById('paperSizeSelect'),
     orientationSelect: document.getElementById('orientationSelect'),
     autoCalcToggle: document.getElementById('autoCalcToggle'),
@@ -30,11 +30,6 @@
     saveRecordBtn: document.getElementById('saveRecordBtn'),
     recordsBtn: document.getElementById('recordsBtn'),
     recordsCount: document.getElementById('recordsCount'),
-    sideRecordsBtn: document.getElementById('sideRecordsBtn'),
-    sideRecordsCount: document.getElementById('sideRecordsCount'),
-    sideLoadSampleBtn: document.getElementById('sideLoadSampleBtn'),
-    sideSaveRecordBtn: document.getElementById('sideSaveRecordBtn'),
-    sidePrintBtn: document.getElementById('sidePrintBtn'),
     sideSearchInput: document.getElementById('sideSearchInput'),
     sideSearchResults: document.getElementById('sideSearchResults'),
     exportJsonBtn: document.getElementById('exportJsonBtn'),
@@ -243,9 +238,9 @@
   }
 
   function applyPdfLockState() {
-    const locked = isCurrentFormLocked();
+    const locked = appState.activeFormId !== 'dashboard' && isCurrentFormLocked();
     els.paperSheet.classList.toggle('pdf-locked-sheet', locked);
-    els.pdfLockBadge.hidden = !locked;
+    els.optionsBtn.querySelector('span').textContent = locked ? 'Locked' : 'Options';
     els.unlockEditBtn.hidden = false;
     els.unlockEditBtn.textContent = locked ? 'Unlock to Edit' : 'Lock';
     els.unlockEditBtn.title = locked ? 'Unlock form to resume editing' : 'Lock form as read-only / for PDF export';
@@ -292,41 +287,23 @@
     cur[parts[parts.length - 1]] = value;
   }
 
-  let navBuilt = false;
-
   function renderNav() {
-    if (!navBuilt) {
-      els.formNav.innerHTML =
-        '<button type="button" class="nav-item" data-form-id="dashboard">' +
-        '<div class="nav-item-main">' +
-        '<span class="nav-item-title">Dashboard</span>' +
-        '<span class="nav-item-sub">Overview</span>' +
-        '</div>' +
-        '<span class="nav-appx">HOME</span>' +
-        '</button>' +
-        formsList.filter((f) => DASHBOARD_FORM_IDS.indexOf(f.id) !== -1)
-          .map((form) => {
-            return (
-              '<button type="button" class="nav-item" data-form-id="' + form.id + '">' +
-              '<div class="nav-item-main">' +
-              '<span class="nav-item-title">' + form.title + '</span>' +
-              '<span class="nav-item-sub">' + form.category + '</span>' +
-              '</div>' +
-              '<span class="nav-appx">' + form.appendix.replace('Appendix ', 'App. ') + '</span>' +
-              '</button>'
-            );
-          })
-          .join('');
-      navBuilt = true;
+    const links = document.getElementById('formLinks');
+    if (!links.childElementCount) {
+      links.innerHTML = formsList.map(form =>
+        '<button type="button" class="nav-item" data-form-id="' + form.id + '">' +
+        '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h4"/></svg>' +
+        '<span class="nav-item-title">' + esc(form.title) + '</span>' +
+        '<span class="nav-appx" title="' + esc(form.appendix) + '">' + esc(form.appendix.replace('Appendix ', '')) + '</span>' +
+        '</button>').join('');
     }
-
-    els.formNav.querySelectorAll('[data-form-id]').forEach((btn) => {
-      btn.classList.toggle('active', btn.getAttribute('data-form-id') === appState.activeFormId);
+    els.workspaceBar.classList.toggle('is-dashboard', appState.activeFormId === 'dashboard');
+    els.formNav.querySelectorAll('[data-form-id]').forEach(btn => {
+      const current = btn.dataset.formId === appState.activeFormId;
+      btn.classList.toggle('active', current);
+      if (current) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
     });
-
-    if (els.availableFormsLabel) {
-      els.availableFormsLabel.textContent = 'Available Forms (' + formsList.length + ')';
-    }
   }
 
   function populateFilterDropdown() {
@@ -703,7 +680,7 @@
     appState.activeFormId = formId;
     persistStates();
     renderActiveForm();
-    if (els.sidebar) els.sidebar.classList.remove('open');
+    if (els.sidebar) setSidebar(false);
   }
 
   function autoFillLinks(def, state) {
@@ -970,12 +947,10 @@
   }
 
   function syncSideRecordsCount() {
-    if (els.sideRecordsCount) {
-      els.sideRecordsCount.textContent = els.recordsCount.textContent;
-    }
   }
 
   async function loadDbRecord(id) {
+    setSidebar(false);
     const rec = await cloud.load(id);
     const def = getFormDef(rec.form_id);
     if (!def) {
@@ -1205,6 +1180,7 @@
   }
 
   function openRecordsModal(focusLabel) {
+    setSidebar(false);
     const def = getActiveFormDef();
     const state = getActiveState();
     const loaded = appState.loadedRecordByForm[def.id];
@@ -1230,6 +1206,13 @@
     fetchDbRecords().then(renderRecordsList).catch((err) => showToast('Refresh failed: ' + err.message, 'error'));
   }
 
+  function setSidebar(open) {
+    els.sidebar.classList.toggle('open', open);
+    els.openSidebarBtn.setAttribute('aria-expanded', String(open));
+    if (open) els.closeSidebarBtn.focus();
+    else if (els.sidebar.contains(document.activeElement) && els.openSidebarBtn.offsetWidth) els.openSidebarBtn.focus();
+  }
+
   function bindEvents() {
     els.formNav.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-form-id]');
@@ -1237,11 +1220,25 @@
       appState.activeFormId = btn.getAttribute('data-form-id');
       persistStates();
       renderActiveForm();
-      els.sidebar.classList.remove('open');
+      setSidebar(false);
     });
 
-    els.openSidebarBtn.addEventListener('click', () => els.sidebar.classList.add('open'));
-    els.closeSidebarBtn.addEventListener('click', () => els.sidebar.classList.remove('open'));
+    els.openSidebarBtn.addEventListener('click', () => setSidebar(true));
+    els.closeSidebarBtn.addEventListener('click', () => setSidebar(false));
+    document.getElementById('navShade').onclick = () => setSidebar(false);
+    const setOptions = open => els.optionsBtn.setAttribute('aria-expanded', String(open));
+    els.optionsBtn.onclick = () => setOptions(els.optionsBtn.getAttribute('aria-expanded') !== 'true');
+    document.addEventListener('click', event => {
+      if (!event.target.closest('.options-wrap') || event.target.closest('#optionsPanel button')) setOptions(false);
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      if (els.sidebar.classList.contains('open')) setSidebar(false);
+      if (els.optionsBtn.getAttribute('aria-expanded') === 'true') {
+        setOptions(false);
+        els.optionsBtn.focus();
+      }
+    });
 
     els.formContainer.addEventListener('input', handleFormInput);
     els.formContainer.addEventListener('change', handleFormInput);
@@ -1268,7 +1265,7 @@
         appState.activeFormId = openBtn.getAttribute('data-form-id');
         persistStates();
         renderActiveForm();
-        els.sidebar.classList.remove('open');
+        setSidebar(false);
         return;
       }
 
@@ -1421,40 +1418,6 @@
         return false;
       }
       return true;
-    }
-
-    function closeSidebarOnMobile() {
-      els.sidebar.classList.remove('open');
-    }
-
-    if (els.sideRecordsBtn) {
-      els.sideRecordsBtn.addEventListener('click', () => {
-        openRecordsModal(false);
-        closeSidebarOnMobile();
-      });
-    }
-
-    if (els.sideLoadSampleBtn) {
-      els.sideLoadSampleBtn.addEventListener('click', () => {
-        closeSidebarOnMobile();
-        els.loadSampleBtn.click();
-      });
-    }
-
-    if (els.sideSaveRecordBtn) {
-      els.sideSaveRecordBtn.addEventListener('click', () => {
-        if (!requireOpenForm()) return;
-        closeSidebarOnMobile();
-        els.saveRecordBtn.click();
-      });
-    }
-
-    if (els.sidePrintBtn) {
-      els.sidePrintBtn.addEventListener('click', () => {
-        if (!requireOpenForm()) return;
-        closeSidebarOnMobile();
-        els.printPdfBtn.click();
-      });
     }
 
     function downloadTextFile(filename, content, mimeType) {
