@@ -43,6 +43,9 @@
       return rows;
     }
 
+    // Older records have no payment field. Only an explicit Paid value counts.
+    const paymentStatus = data => data?.paymentStatus === 'Paid' ? 'Paid' : 'Unpaid';
+
     function record(def, state, label) {
       const { parseNum } = global.GamUtils;
       const amount = def.id === 'appendix60'
@@ -59,11 +62,14 @@
         payee_or_party: state.supplier || state.payee || state.officeSection || '',
         record_date: state.date || '',
         total_amount: amount || 0,
-        form_data: state,
+        form_data: { ...state, paymentStatus: paymentStatus(state) },
       };
     }
 
     const one = (request) => result(request.select(columns).single());
+    const load = id => result(table().select(columns).eq('id', id).is('deleted_at', null).single());
+    const updateCurrent = (current, patch) => one(table().update(patch)
+      .eq('id', current.id).eq('updated_at', current.updated_at).is('deleted_at', null));
     return {
       auth: client.auth,
       accounts: () => result(client.rpc('gam_accounts')),
@@ -80,9 +86,22 @@
       },
       list,
       record,
-      load: (id) => result(table().select(columns).eq('id', id).is('deleted_at', null).single()),
+      load,
+      paymentStatus,
       insert: (row) => one(table().insert(row)),
-      update: (id, row) => one(table().update(row).eq('id', id).is('deleted_at', null)),
+      async update(id, row) {
+        // An older draft must not undo a separately recorded payment.
+        const current = await load(id);
+        row.form_data.paymentStatus = paymentStatus(current.data);
+        return updateCurrent(current, row);
+      },
+      async setPaymentStatus(record, status) {
+        if (status !== 'Paid' && status !== 'Unpaid') throw new Error('Invalid payment status.');
+        // Fetch the saved JSON because linked fields in the open draft may have changed.
+        const current = await load(record.id);
+        if (current.updated_at !== record.updated_at) throw new Error('The record changed. Check it again.');
+        return updateCurrent(current, { form_data: { ...current.data, paymentStatus: status } });
+      },
       trash: (id) => one(table().update({ deleted_at: new Date().toISOString() })
         .eq('id', id).is('deleted_at', null)),
       restore: (id) => one(table().update({ deleted_at: null }).eq('id', id).not('deleted_at', 'is', null)),

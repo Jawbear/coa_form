@@ -52,6 +52,7 @@
     recordsSearchInput: document.getElementById('recordsSearchInput'),
     recordsFilterSelect: document.getElementById('recordsFilterSelect'),
     ownerFilter: document.getElementById('ownerFilter'),
+    paymentFilter: document.getElementById('paymentFilter'),
     recordsBreakdown: document.getElementById('recordsBreakdown'),
     deletedRecordsBtn: document.getElementById('deletedRecordsBtn'),
     deletedRecordsCount: document.getElementById('deletedRecordsCount'),
@@ -585,33 +586,37 @@
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
       '<ellipse cx="12" cy="5.5" rx="7.5" ry="3"/><path d="M4.5 5.5v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/>' +
       '<path d="M4.5 11.5v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/></svg>',
-    storage:
+    unpaid:
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
-      '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/>' +
-      '<path d="M7 7.5h.01"/><path d="M7 16.5h.01"/></svg>',
-    pdf:
+      '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+    paid:
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
-      '<path d="M12 3 5 6v5c0 4.4 3 8.3 7 10 4-1.7 7-5.6 7-10V6l-7-3z"/><path d="m9 12 2 2 4-4"/></svg>',
+      '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>',
   };
 
-  function dashStat(label, value, tone, sub, icon) {
+  function dashStat(label, value, tone, sub, icon, payment) {
+    const tag = payment ? 'button' : 'div';
     return (
-      '<div class="dash-stat dash-stat-' + tone + '">' +
+      '<' + tag + (payment ? ' type="button" data-payment-filter="' + payment + '"' : '') +
+      ' class="dash-stat dash-stat-' + tone + '">' +
       '<span class="dash-stat-icon">' + (icon || '') + '</span>' +
-      '<div class="dash-stat-body">' +
-      '<div class="dash-stat-value">' + esc(String(value)) + '</div>' +
-      '<div class="dash-stat-label">' + esc(label) + '</div>' +
-      (sub ? '<div class="dash-stat-sub">' + esc(sub) + '</div>' : '') +
-      '</div>' +
-      '</div>'
+      '<span class="dash-stat-body">' +
+      '<span class="dash-stat-value">' + esc(String(value)) + '</span>' +
+      '<span class="dash-stat-label">' + esc(label) + '</span>' +
+      (sub ? '<span class="dash-stat-sub">' + esc(sub) + '</span>' : '') +
+      '</span></' + tag + '>'
     );
+  }
+
+  function paymentBadge(rec) {
+    const status = cloud.paymentStatus(rec.data);
+    return '<span class="payment-status is-' + status.toLowerCase() + '">' + status + '</span>';
   }
 
   function buildDashboardHtml() {
     const visibleForms = formsList.filter((f) => DASHBOARD_FORM_IDS.indexOf(f.id) !== -1);
     const recordCount = appState.dbRecords.length;
-    const storageLabel = 'Supabase';
-    const storageSub = cloud.isAdmin ? 'All saved records' : 'My records';
+    const paid = appState.dbRecords.filter(rec => cloud.paymentStatus(rec.data) === 'Paid').length;
 
     const cards = visibleForms
       .map((form) => {
@@ -673,6 +678,7 @@
               '<span class="dash-recent-title">' + esc(rec.record_label || 'Untitled record') + '</span>' +
               '<span class="dash-recent-sub">' + esc(meta) + '</span>' +
               '</span>' +
+              paymentBadge(rec) +
               '<span class="dash-recent-arrow" aria-hidden="true">&#8594;</span>' +
               '</button>'
             );
@@ -694,9 +700,9 @@
       '<p class="dash-subtitle">' + esc(greeting) + ' — everything you need to prepare, review, and print official COA forms.</p>' +
       '<div class="dash-stats">' +
       dashStat('Active forms', visibleForms.length, 'blue', 'Focused set', STAT_ICONS.forms) +
-      dashStat('Saved records', recordCount, 'emerald', 'In database', STAT_ICONS.records) +
-      dashStat('Storage', storageLabel, 'violet', storageSub, STAT_ICONS.storage) +
-      dashStat('PDF mode', 'Locked', 'amber', 'Print-ready', STAT_ICONS.pdf) +
+      dashStat('Saved records', recordCount, 'violet', cloud.isAdmin ? 'All accounts' : 'My records', STAT_ICONS.records) +
+      dashStat('Paid', paid, 'emerald', 'View records →', STAT_ICONS.paid, 'Paid') +
+      dashStat('Unpaid', recordCount - paid, 'amber', 'View records →', STAT_ICONS.unpaid, 'Unpaid') +
       '</div>' +
       '</section>' +
       '<div class="dash-section-head">' +
@@ -970,11 +976,14 @@
     }
   }
 
-  function filteredRecords(records, query, formId, ownerId) {
+  function filteredRecords(records, query, formId, ownerId, payment) {
     return records.filter((row) => {
+      const status = cloud.paymentStatus(row.data);
+      if (payment && status !== payment) return false;
       if (ownerId && row.owner_id !== ownerId) return false;
       if (formId && row.form_id !== formId) return false;
       if (!query) return true;
+      if (/^(un)?paid$/i.test(query)) return status.toLowerCase() === query.toLowerCase();
       const text = [row.record_label, ownerLabel(row), row.appendix, row.form_title, row.reference_no,
         row.entity_name, row.payee_or_party, row.fund_cluster, row.record_date,
         Number(row.total_amount).toFixed(2), JSON.stringify(row.data)].join(' ');
@@ -1048,7 +1057,7 @@
           kind: 'db',
           id: rec.id,
           label: rec.record_label + ownerLabel(rec),
-          appendix: rec.appendix,
+          appendix: rec.appendix + ' · ' + cloud.paymentStatus(rec.data),
           amount: Number(rec.total_amount || 0),
         }));
     } catch (_) {
@@ -1087,7 +1096,8 @@
       def.recalculate(state);
     }
 
-    const res = await cloud.insert(cloud.record(def, state, label));
+    const res = await cloud.insert(cloud.record(def, { ...state, paymentStatus: 'Unpaid' }, label));
+    state.paymentStatus = 'Unpaid';
     applyDbChange(res);
     appState.loadedRecordByForm[def.id] = { id: res.id, label, ownerId: cloud.userId };
     syncLinkedRefs(def.id, state);
@@ -1108,6 +1118,7 @@
     }
 
     const row = await cloud.update(loaded.id, cloud.record(def, state, label || loaded.label));
+    state.paymentStatus = cloud.paymentStatus(row.data);
     applyDbChange(row);
     loaded.label = label || loaded.label;
     syncLinkedRefs(def.id, state);
@@ -1118,7 +1129,8 @@
 
   function renderRecordsBreakdown() {
     if (!els.recordsBreakdown) return;
-    const source = appState.dbRecords.map((r) => r.form_id);
+    const source = filteredRecords(appState.dbRecords, els.recordsSearchInput.value.trim(), '',
+      els.ownerFilter.value, els.paymentFilter.value).map((r) => r.form_id);
 
     const counts = {};
     KEPT_FORM_IDS.forEach((id) => { counts[id] = 0; });
@@ -1150,7 +1162,7 @@
       renderDeletedRecordsList();
       return;
     }
-    const list = filteredRecords(appState.dbRecords, els.recordsSearchInput.value.trim(), els.recordsFilterSelect.value, els.ownerFilter.value);
+    const list = filteredRecords(appState.dbRecords, els.recordsSearchInput.value.trim(), els.recordsFilterSelect.value, els.ownerFilter.value, els.paymentFilter.value);
     if (!list.length) {
       els.recordsList.innerHTML =
         '<div class="empty-state">No matching records in Supabase. Click <strong>Save as New</strong> or <strong>Import File</strong> to add records.</div>';
@@ -1158,6 +1170,7 @@
     }
     els.recordsList.innerHTML = list
       .map((rec) => {
+        const status = cloud.paymentStatus(rec.data);
         const amtNum = Number(rec.total_amount || 0);
         const amtText = amtNum > 0 ? ' &bull; ₱' + amtNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
         return (
@@ -1172,6 +1185,10 @@
           '</div>' +
           '</div>' +
           '<div class="draft-actions">' +
+          '<select class="payment-status is-' + status.toLowerCase() + '" data-payment-id="' + rec.id +
+          '" aria-label="Payment status for record #' + rec.id + '">' +
+          '<option' + (status === 'Paid' ? ' selected' : '') + '>Paid</option>' +
+          '<option' + (status === 'Unpaid' ? ' selected' : '') + '>Unpaid</option></select>' +
           '<button type="button" class="btn btn-secondary btn-sm" data-load-db="' + rec.id + '">Load</button>' +
           '<button type="button" class="btn btn-danger-outline btn-sm" data-del-db="' + rec.id + '">Delete</button>' +
           '</div>' +
@@ -1185,7 +1202,7 @@
     const q = els.recordsSearchInput.value.trim().toLowerCase();
     const f = els.recordsFilterSelect.value;
 
-    const list = filteredRecords(appState.dbDeletedRecords, q, f, els.ownerFilter.value);
+    const list = filteredRecords(appState.dbDeletedRecords, q, f, els.ownerFilter.value, els.paymentFilter.value);
     if (!list.length) {
       els.recordsList.innerHTML =
         '<div class="empty-state">No recently deleted records.</div>';
@@ -1198,7 +1215,7 @@
         return (
           '<div class="draft-item is-deleted">' +
           '<div>' +
-          '<div class="draft-meta-title">#' + rec.id + ' &mdash; ' + esc(rec.record_label) + '</div>' +
+          '<div class="draft-meta-title">#' + rec.id + ' &mdash; ' + esc(rec.record_label) + ' ' + paymentBadge(rec) + '</div>' +
           '<div class="draft-meta-sub">' +
           esc(rec.appendix + ' (' + rec.form_title + ')') +
           amtText +
@@ -1215,8 +1232,14 @@
       .join('');
   }
 
-  function openRecordsModal(focusLabel) {
+  function openRecordsModal(focusLabel, payment = '') {
     setSidebar(false);
+    els.paymentFilter.value = payment;
+    if (payment) {
+      els.recordsSearchInput.value = '';
+      els.recordsFilterSelect.value = '';
+      els.ownerFilter.value = '';
+    }
     const def = getActiveFormDef();
     const state = getActiveState();
     const loaded = appState.loadedRecordByForm[def.id];
@@ -1296,6 +1319,11 @@
     });
 
     els.formContainer.addEventListener('click', (e) => {
+      const payment = e.target.closest('[data-payment-filter]');
+      if (payment) {
+        openRecordsModal(false, payment.dataset.paymentFilter);
+        return;
+      }
       const openBtn = e.target.closest('[data-form-id]');
       if (openBtn) {
         appState.activeFormId = openBtn.getAttribute('data-form-id');
@@ -1543,7 +1571,7 @@
     function exportRecordsCsv() {
       const f = els.recordsFilterSelect.value;
       const q = els.recordsSearchInput.value.trim().toLowerCase();
-      const rows = filteredRecords(appState.dbRecords, q, f).map((r) => ({
+      const rows = filteredRecords(appState.dbRecords, q, f, els.ownerFilter.value, els.paymentFilter.value).map((r) => ({
         label: r.record_label,
         appendix: r.appendix,
         title: r.form_title,
@@ -1551,11 +1579,12 @@
         party: r.payee_or_party,
         date: r.record_date,
         amount: r.total_amount,
+        status: cloud.paymentStatus(r.data),
       }));
 
-      const header = ['Record Label', 'Appendix', 'Form Title', 'Reference No.', 'Payee / Party', 'Date / Period', 'Amount'];
+      const header = ['Record Label', 'Appendix', 'Form Title', 'Reference No.', 'Payee / Party', 'Date / Period', 'Amount', 'Payment Status'];
       const lines = [header.map(csvCell).join(',')].concat(
-        rows.map((r) => [r.label, r.appendix, r.title, r.ref, r.party, r.date, r.amount].map(csvCell).join(','))
+        rows.map((r) => [r.label, r.appendix, r.title, r.ref, r.party, r.date, r.amount, r.status].map(csvCell).join(','))
       );
       const stamp = new Date().toISOString().slice(0, 10);
       downloadTextFile('coa-forms-portal-records-' + stamp + '.csv', '\uFEFF' + lines.join('\r\n'), 'text/csv;charset=utf-8');
@@ -1801,6 +1830,31 @@
     });
 
     els.ownerFilter.addEventListener('change', renderRecordsList);
+    els.paymentFilter.addEventListener('change', renderRecordsList);
+    els.recordsList.addEventListener('change', async event => {
+      const select = event.target.closest('[data-payment-id]');
+      if (!select) return;
+      const rec = appState.dbRecords.find(row => row.id === Number(select.dataset.paymentId));
+      if (!rec) return;
+      const next = select.value;
+      select.value = cloud.paymentStatus(rec.data);
+      if (!confirm('Mark #' + rec.id + ' — ' + rec.record_label + ownerLabel(rec) + ' as ' + next + '?')) return;
+      select.disabled = true;
+      try {
+        const updated = await cloud.setPaymentStatus(rec, next);
+        applyDbChange(updated);
+        const form = updated.form_id;
+        if (appState.loadedRecordByForm[form]?.id === updated.id && appState.statesByForm[form]) {
+          appState.statesByForm[form].paymentStatus = next;
+          persistStates();
+        }
+        showToast('Record #' + updated.id + ' marked ' + next + '.', 'ok');
+      } catch (error) {
+        await fetchDbRecords().catch(() => {});
+        showToast('Payment status not saved. ' + error.message, 'error');
+      }
+      renderRecordsList();
+    });
     els.recordsFilterSelect.addEventListener('change', () => {
       renderRecordsList();
     });

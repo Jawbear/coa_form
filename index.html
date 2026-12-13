@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png" />
   <link rel="icon" type="image/png" sizes="48x48" href="icons/icon-48.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
-  <link rel="stylesheet" href="css/styles.css?v=20261214-fit" />
+  <link rel="stylesheet" href="css/styles.css?v=20261214-pay" />
   <link rel="stylesheet" href="css/login.css?v=2" />
   <style id="dynamic-page-style"></style>
 </head>
@@ -189,7 +189,14 @@
         <div class="records-search-row">
           <input type="search" id="recordsSearchInput" placeholder="Search by name, payee, amount/payment, reference no., or keyword..." />
         </div>
-        <select id="ownerFilter" class="records-form-select" aria-label="Filter by record owner" hidden></select>
+        <div class="record-filters">
+          <select id="ownerFilter" class="records-form-select" aria-label="Filter by record owner" hidden></select>
+          <select id="paymentFilter" class="records-form-select" aria-label="Filter by payment status">
+            <option value="">All payments</option>
+            <option>Paid</option>
+            <option>Unpaid</option>
+          </select>
+        </div>
 
         <div class="save-draft-row">
           <input type="text" id="recordLabelInput" placeholder="Record label (e.g., DV #26-06-0782 or PO #26-05-220)" />
@@ -240,9 +247,9 @@
   <script src="js/sample-data.js?v=20261213-nav"></script>
   <script src="js/config.js?v=20261213-login"></script>
   <script src="node_modules/@supabase/supabase-js/dist/umd/supabase.js"></script>
-  <script src="js/cloud.js?v=20261213-roles"></script>
+  <script src="js/cloud.js?v=20261214-pay"></script>
   <script src="js/account.js?v=20261213-nav"></script>
-  <script src="js/app.js?v=20261214-fit"></script>
+  <script src="js/app.js?v=20261214-pay"></script>
 </body>
 </html>
 

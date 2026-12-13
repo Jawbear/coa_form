@@ -82,7 +82,11 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
     }
     if (method === 'POST' || method === 'PATCH') {
       const { form_data, ...fields } = req.postDataJSON();
-      row = { id: 1, owner_id: user.id, updated_at: new Date().toISOString(), ...row, ...fields, data: form_data || row?.data };
+      if (form_data && method === 'PATCH') {
+        assert.equal(searchParams.get('updated_at'), 'eq.' + row.updated_at);
+        assert.equal(searchParams.get('deleted_at'), 'is.null');
+      }
+      row = { id: 1, owner_id: user.id, ...row, updated_at: new Date().toISOString(), ...fields, data: form_data || row?.data };
     }
     if (method === 'DELETE') {
       assert.equal(searchParams.get('deleted_at'), 'not.is.null');
@@ -165,9 +169,20 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   await wait('[data-load-db]');
   assert.equal(row.reference_no, 'PO-555');
   assert.equal(row.total_amount, 8000);
+  assert.equal(row.data.paymentStatus, 'Unpaid');
+  const payment = '[data-payment-id="1"]';
+  assert.deepEqual(await page.locator(payment + ' option').allTextContents(), ['Paid', 'Unpaid']);
+  await page.selectOption(payment, 'Paid');
+  await wait(payment + '.is-paid');
+  assert.equal(row.data.paymentStatus, 'Paid');
+  assert.equal(row.data.supplier, 'Fixture supplier');
+  await page.selectOption('#paymentFilter', 'Unpaid');
+  await wait('#recordsList .empty-state');
+  await page.selectOption('#paymentFilter', '');
   await page.fill('#recordLabelInput', 'Changed record');
   await click('#updateRecordBtn');
   await wait('.draft-meta-title:has-text("Changed record")');
+  assert.equal(row.data.paymentStatus, 'Paid');
   await page.fill('#recordsSearchInput', 'no such supplier');
   await wait('#recordsList .empty-state');
   await page.fill('#recordsSearchInput', '₱8,000.00');
@@ -188,6 +203,11 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   await click('#optionsBtn');
   await click('#unlockEditBtn');
   await click('#formNav [data-form-id="dashboard"]');
+  await wait('[data-payment-filter="Paid"] .dash-stat-value:has-text("1")');
+  await click('[data-payment-filter="Paid"]');
+  await wait(payment + '.is-paid');
+  assert.equal(await page.inputValue('#paymentFilter'), 'Paid');
+  await click('#closeRecordsModalBtn');
   const download = page.waitForEvent('download');
   await click('#exportJsonBtn');
   await wait('#toastBanner:has-text("Exported full backup")');
@@ -195,6 +215,7 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   assert.match((await download).suggestedFilename(), /^coa-forms-portal-backup-/);
   assert.equal(backup.type, 'coa-forms-portal-backup');
   assert.equal(backup.records[0].data.poNo, 'PO-555');
+  assert.equal(backup.records[0].data.paymentStatus, 'Paid');
   await click('#recordsBtn');
   await click('[data-del-db]');
   await wait('#recordsList .empty-state');
@@ -202,6 +223,14 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   await click('[data-restore-db]');
   await wait('#recordsList .empty-state');
   await click('#deletedRecordsBtn');
+  await wait(payment + '.is-paid');
+  await page.selectOption(payment, 'Unpaid');
+  await wait(payment + '.is-unpaid');
+  assert.equal(row.data.paymentStatus, 'Unpaid');
+  await page.fill('#recordsSearchInput', 'paid');
+  await wait('#recordsList .empty-state');
+  await page.fill('#recordsSearchInput', '');
+  await wait(payment);
   await click('[data-del-db]');
   await wait('#recordsList .empty-state');
   await click('#deletedRecordsBtn');

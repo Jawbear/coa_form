@@ -1656,6 +1656,29 @@ tr:hover .row-del-btn,
   background: rgba(5, 20, 12, 0.65);
 }
 
+.record-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.record-filters select { min-width: 0; max-width: 100%; flex: 1 1 120px; }
+.payment-status {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  border-radius: 9px;
+  border: 1px solid;
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+.payment-status.is-paid { color: #99f6c7; background: #084a36; border-color: #208a65; }
+.payment-status.is-unpaid { color: #ffda87; background: #412e13; border-color: #856329; }
+select.payment-status { cursor: pointer; }
+select.payment-status:disabled { opacity: .65; cursor: wait; }
+.draft-item > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.draft-actions { flex-wrap: wrap; max-width: 100%; }
+
 .records-breakdown {
   display: flex;
   flex-wrap: wrap;
@@ -2438,6 +2461,9 @@ tr:hover .row-del-btn,
   .dash-stat-body {
     min-width: 0;
   }
+  .dash-stat-body > span { display: block; }
+  button.dash-stat { cursor: pointer; font: inherit; text-align: left; }
+  button.dash-stat:focus-visible { outline: 2px solid #a7f3d0; outline-offset: 2px; }
 
   .dash-stat-value {
     font-size: 23px;
