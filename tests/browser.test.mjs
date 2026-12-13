@@ -18,24 +18,45 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   const jwt = [{ alg: 'HS256' }, { sub: user.id, exp: Math.floor(Date.now() / 1000) + 3600 }, 'test']
     .map((part) => Buffer.from(JSON.stringify(part)).toString('base64url')).join('.');
   let row;
+  let workspace;
+  let failWrite = false;
+  let invalidSession = false;
+  let databaseRequests = 0;
   await page.route('**/*', async (route) => {
     const req = route.request();
     const { pathname, searchParams, host } = new URL(req.url());
     if (host === 'forms.test') {
       if (pathname === '/js/config.js') {
         return route.fulfill({ contentType: 'text/javascript',
-          body: "window.GAM_SUPABASE = {url:'',publishableKey:''};" });
+          body: "window.GAM_SUPABASE = {url:'https://fixture.supabase.co',publishableKey:'sb_publishable_test'};" });
       }
       return route.fulfill({ path: 'dist' + pathname });
     }
     if (pathname === '/auth/v1/token') {
+      if (req.postDataJSON().password !== 'fixture') {
+        return route.fulfill({ status: 400, json: { message: 'Invalid login credentials' } });
+      }
       return route.fulfill({ json: { user, access_token: jwt, refresh_token: 'test', expires_in: 3600, token_type: 'bearer' } });
     }
+    if (pathname === '/auth/v1/user') {
+      if (invalidSession) return route.fulfill({ status: 401, json: { message: 'Invalid session' } });
+      return route.fulfill({ json: user });
+    }
     if (pathname === '/auth/v1/logout') return route.fulfill({ status: 204 });
-    if (pathname !== '/rest/v1/form_records') return route.abort();
+    if (!pathname.startsWith('/rest/v1/')) return route.abort();
+    databaseRequests++;
     assert.equal(req.headers().authorization, 'Bearer ' + jwt);
     assert.equal(req.headers().apikey, 'sb_publishable_test');
     const method = req.method();
+    if (pathname === '/rest/v1/form_workspaces') {
+      if (method === 'GET') return route.fulfill({ json: workspace ? [workspace] : [] });
+      if (failWrite) return route.fulfill({ status: 403, json: { message: 'Storage unavailable' } });
+      if (method === 'PATCH') assert.equal(searchParams.get('revision'), 'eq.' + workspace.revision);
+      else assert.equal(method, 'POST');
+      workspace = { draft: req.postDataJSON().draft, revision: (workspace?.revision || 0) + 1 };
+      return route.fulfill({ json: { revision: workspace.revision } });
+    }
+    assert.equal(pathname, '/rest/v1/form_records');
     if (method === 'POST' && Array.isArray(req.postDataJSON())) {
       const rows = req.postDataJSON();
       assert.equal(rows.length, 1);
@@ -64,25 +85,32 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   const click = (selector) => page.locator(selector).click();
   const wait = (selector) => page.locator(selector).waitFor();
   await page.goto('https://forms.test/index.html');
-  await wait('#dbStatusBadge:has-text("Connect")');
-  await click('#dbStatusBadge');
-  await page.fill('[name="projectUrl"]', 'https://fixture.supabase.co');
-  await page.fill('[name="publishableKey"]', 'sb_secret_invalid');
-  await click('#projectForm button');
-  await wait('#accountError');
-  await page.fill('[name="publishableKey"]', 'sb_publishable_test');
-  await click('#projectForm button');
-  await wait('#dbStatusBadge:has-text("Sign in")');
-  const localCount = await page.textContent('#recordsCount');
-  await click('#dbStatusBadge');
+  await wait('#loginSubmit:enabled');
+  assert.equal(await page.locator('.app-shell').count(), 0);
   await page.fill('[name="email"]', user.email);
+  await page.fill('[name="password"]', 'invalid');
+  await click('#togglePassword');
+  assert.equal(await page.getAttribute('#loginPassword', 'type'), 'text');
+  await click('#togglePassword');
+  await click('#loginSubmit');
+  await wait('#loginError');
+  assert.equal(databaseRequests, 0);
+  assert.equal(await page.locator('.app-shell').count(), 0);
   await page.fill('[name="password"]', 'fixture');
-  await click('#signInForm button');
+  await click('#loginSubmit');
   await wait('#dbStatusBadge:has-text("Supabase")');
   await wait('#formNav [data-form-id="appendix61"]');
   assert.equal(await page.textContent('#recordsCount'), '0');
   await click('#formNav [data-form-id="appendix61"]');
+  await wait('#saveIndicator:has-text("Draft saved")');
+  failWrite = true;
   await page.fill('[data-path="poNo"]', 'PO-555');
+  await wait('#saveIndicator:has-text("Retry")');
+  failWrite = false;
+  await click('#saveIndicator');
+  await wait('#saveIndicator:has-text("Draft saved")');
+  assert.equal(workspace.draft.statesByForm.appendix61.poNo, 'PO-555');
+  await page.selectOption('#paperSizeSelect', 'legal');
   await page.fill('[data-path="supplier"]', 'Fixture supplier');
   await page.fill('[data-path="items.0.quantity"]', '2');
   await page.fill('[data-path="items.0.unitCost"]', '4000');
@@ -99,9 +127,19 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   await wait('#recordsList .empty-state');
   await page.fill('#recordsSearchInput', '₱8,000.00');
   await click('[data-load-db]');
+  await wait('#saveIndicator:has-text("Draft saved")');
+  assert.equal(workspace.draft.pagePrefsByForm.appendix61.paper, 'legal');
+  await page.fill('[data-path="supplier"]', 'Draft only');
+  await click('#unlockEditBtn');
+  await wait('#saveIndicator:has-text("Draft saved")');
+  assert.equal(row.data.supplier, 'Fixture supplier');
+  assert.equal(await page.evaluate(() => JSON.stringify(sessionStorage).includes('Draft only')), false);
   await page.reload();
   await wait('[data-path="supplier"]');
-  assert.equal(await page.inputValue('[data-path="supplier"]'), 'Fixture supplier');
+  assert.equal(await page.inputValue('[data-path="supplier"]'), 'Draft only');
+  assert.equal(await page.inputValue('#paperSizeSelect'), 'legal');
+  assert.ok(await page.isDisabled('[data-path="supplier"]'));
+  await click('#unlockEditBtn');
   await click('#formNav [data-form-id="dashboard"]');
   const download = page.waitForEvent('download');
   await click('#exportJsonBtn');
@@ -140,9 +178,18 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   assert.equal(row.total_amount, 3123.45);
   await click('#dbStatusBadge');
   await click('#signOutBtn');
-  await wait('#dbStatusBadge:has-text("Sign in")');
-  assert.equal(await page.textContent('#recordsCount'), localCount);
+  await wait('#loginSubmit:enabled');
+  assert.equal(await page.locator('.app-shell').count(), 0);
   assert.equal(await page.evaluate(() => JSON.stringify(localStorage).includes('Fixture supplier')), false);
   assert.equal(await page.evaluate(() => JSON.stringify(sessionStorage).includes('Fixture supplier')), false);
+  await page.fill('[name="email"]', user.email);
+  await page.fill('[name="password"]', 'fixture');
+  await click('#loginSubmit');
+  await wait('#formNav [data-form-id="appendix61"]');
+  await wait('[data-open-record]:has-text("Voucher")');
+  invalidSession = true;
+  await page.reload();
+  await wait('#loginError');
+  assert.equal(await page.locator('.app-shell').count(), 0);
   assert.deepEqual(errors, []);
 });

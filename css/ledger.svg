@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 232" fill="none">
+  <defs>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M0 24V0h24" stroke="#b8ecd8" stroke-opacity=".24"/>
+    </pattern>
+    <linearGradient id="paper" x2="0" y2="1">
+      <stop stop-color="#e9f8e7"/><stop offset="1" stop-color="#a8d6be"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#grid)" d="M0 17h420v215H0z"/>
+  <g transform="rotate(-12 145 144)">
+    <rect x="42" y="63" width="185" height="221" rx="9" fill="#0c4338" stroke="#79bd9f"/>
+    <rect x="57" y="54" width="185" height="221" rx="9" fill="#388369" stroke="#95d4b2"/>
+  </g>
+  <g transform="rotate(8 206 156)">
+    <rect x="103" y="28" width="195" height="242" rx="7" fill="url(#paper)"/>
+    <path stroke="#20664e" stroke-width="7" d="M124 57h75"/>
+    <path stroke="#8abda6" stroke-width="4" d="M124 71h101M242 57h35"/>
+    <path stroke="#70ab95" d="M124 90h153v92H124zM124 108h153m-153 18h153m-153 18h153m-153 18h153M200 90v92m33-92v92"/>
+    <path stroke="#33785f" stroke-width="3" d="M132 99h42m-42 18h33m-33 18h48m-48 18h27m-27 18h40m72-72h23m-19 18h19m-28 18h28m-21 18h21m-17 18h17"/>
+    <path stroke="#368967" stroke-width="2" d="M125 215q32-41 9-2t17-10q-1 17 17 0l-4 8 24-4"/>
+  </g>
+  <g transform="rotate(-10 314 164)">
+    <rect x="254" y="90" width="116" height="162" rx="13" fill="#0a392e" stroke="#7bc3a6" stroke-width="2"/>
+    <rect x="267" y="105" width="90" height="32" rx="5" fill="#aad8ba"/>
+    <path stroke="#235840" stroke-width="3" d="M305 115v12m8-12v12m6-1h3m4-11v12h8v-12zm15 0v12h8v-12z"/>
+    <path stroke="#69ae93" stroke-width="14" stroke-dasharray="16 8" d="M268 155h89m-89 24h64m-64 24h64m-64 24h64"/>
+    <rect x="340" y="172" width="16" height="38" rx="3" fill="#fec85e"/>
+  </g>
+</svg>

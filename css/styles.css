@@ -771,6 +771,13 @@ select option {
 .save-indicator::before {
   box-shadow: 0 0 8px #34d399;
 }
+.save-indicator:enabled {
+  color: #fecaca;
+  background: #521d26;
+  border-color: #f87171;
+  cursor: pointer;
+}
+.save-indicator:enabled::before { box-shadow: none; }
 
 .db-badge:enabled { cursor: pointer; }
 .db-badge:enabled:hover { border-color: currentColor; }
@@ -784,9 +791,6 @@ select option {
 }
 #accountDialog::backdrop { background: rgba(2, 12, 8, 0.75); }
 #accountInfo { line-height: 1.6; overflow-wrap: anywhere; }
-#accountDialog form, #accountDialog label { display: grid; gap: 8px; font-size: 13px; }
-#accountDialog form { gap: 16px; }
-#accountDialog input { min-width: 0; }
 #accountDialog [hidden], .save-draft-row[hidden], #updateRecordBtn[hidden] { display: none; }
 #accountError { color: #fca5a5; font-size: 13px; }
 .db-badge.db-supabase {
@@ -1750,7 +1754,6 @@ tr:hover .row-del-btn,
   gap: 8px;
 }
 
-#accountDialog input,
 .save-draft-row input,
 .records-search-row input[type="search"],
 .records-form-select {
@@ -1768,7 +1771,6 @@ tr:hover .row-del-btn,
   flex: 1;
 }
 
-#accountDialog input:focus,
 .save-draft-row input:focus,
 .records-search-row input[type="search"]:focus,
 .records-form-select:focus {

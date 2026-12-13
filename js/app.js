@@ -1,19 +1,13 @@
-(function (global) {
+(async function (global) {
   'use strict';
 
-  const STORAGE_KEY_STATES = 'gam_forms_states_v1';
-  const STORAGE_KEY_DRAFTS = 'gam_forms_drafts_v1';
-  const STORAGE_KEY_DELETED_DRAFTS = 'gam_forms_deleted_drafts_v1';
-  const STORAGE_KEY_ACTIVE = 'gam_forms_active_id_v1';
-  const STORAGE_KEY_LOCKED = 'gam_forms_locked_v1';
-  const STORAGE_KEY_SAMPLE_SEEDED = 'gam_forms_rci_2026_06_seeded_v4';
-  let cloud = null;
+  const cloud = await global.setupAccount();
+  if (!cloud) return;
 
   const KEPT_FORM_IDS = ['appendix61', 'appendix60', 'appendix32'];
   const DASHBOARD_FORM_IDS = KEPT_FORM_IDS;
   const formsList = (global.GAM_FORMS || []).filter((f) => KEPT_FORM_IDS.indexOf(f.id) !== -1);
   const sampleMap = global.GAM_SAMPLE_DATA || {};
-  const sampleRecords = global.GAM_SAMPLE_RECORDS || [];
   const sampleSets = global.GAM_SAMPLE_SETS || {};
   const sampleCursorByForm = {};
   const { autoResizeTextarea, esc, formatNumberInputWithCaret, formatMoneyInput } = global.GamUtils;
@@ -73,27 +67,84 @@
     activeFormId: 'dashboard',
     autoCalc: true,
     statesByForm: {},
-    localDrafts: [],
-    deletedDrafts: [],
     pagePrefsByForm: {},
     lockedByForm: {},
-    dbConnected: false,
     dbRecords: [],
     dbDeletedRecords: [],
     recordsView: 'active',
     loadedRecordByForm: {},
   };
 
-  function safeJsonParse(raw, fallback) {
+  function clone(obj) {
+    return JSON.parse(JSON.stringify(obj));
+  }
+
+  let revision;
+  let dirty = false;
+  let saveTimer;
+  let saving;
+
+  function draftStatus(label, failure = '') {
+    els.saveIndicator.textContent = label;
+    els.saveIndicator.disabled = !failure;
+    els.saveIndicator.title = failure || 'Drafts and settings are saved to Supabase.';
+    if (failure) showToast(failure, 'error');
+  }
+
+  async function loadWorkspace() {
     try {
-      return raw ? JSON.parse(raw) : fallback;
-    } catch (_) {
-      return fallback;
+      const row = await cloud.loadWorkspace();
+      const draft = row?.draft || {};
+      appState.statesByForm = draft.statesByForm || {};
+      appState.loadedRecordByForm = draft.loadedRecordByForm || {};
+      appState.lockedByForm = draft.lockedByForm || {};
+      appState.pagePrefsByForm = draft.pagePrefsByForm || {};
+      appState.autoCalc = draft.autoCalc !== false;
+      els.autoCalcToggle.checked = appState.autoCalc;
+      if (!cloud.newLogin && getFormDef(draft.activeFormId)) appState.activeFormId = draft.activeFormId;
+      revision = row?.revision || 0;
+      draftStatus(row ? 'Draft saved' : 'Autosave on');
+    } catch (err) {
+      draftStatus('Drafts unavailable', 'Unable to load Supabase drafts. ' + err.message);
     }
   }
 
-  function clone(obj) {
-    return JSON.parse(JSON.stringify(obj));
+  // Queue edits made during a write. Each update must match the last server revision.
+  async function savePending() {
+    try {
+      while (dirty && !cloud.signedOut) {
+        if (revision === undefined) {
+          const row = await cloud.loadWorkspace();
+          if (row) throw new Error('A cloud draft exists. Export current edits before reloading.');
+          revision = 0;
+        }
+        const { statesByForm, loadedRecordByForm, lockedByForm, pagePrefsByForm, autoCalc, activeFormId } = appState;
+        const snapshot = clone({ statesByForm, loadedRecordByForm, lockedByForm, pagePrefsByForm, autoCalc, activeFormId });
+        dirty = false;
+        revision = await cloud.saveWorkspace(snapshot, revision);
+      }
+      draftStatus('Draft saved');
+      return true;
+    } catch (err) {
+      dirty = true;
+      draftStatus('Unsaved · Retry', err.message || 'Could not save your draft.');
+      return false;
+    }
+  }
+
+  function flush() {
+    clearTimeout(saveTimer);
+    if (saving) return saving;
+    if (!dirty || cloud.signedOut) return Promise.resolve(true);
+    saving = savePending().finally(() => { saving = null; });
+    return saving;
+  }
+
+  function persistStates(options = {}) {
+    dirty = true;
+    draftStatus('Saving…');
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(flush, options.debounce ? 400 : 0);
   }
 
   let toastTimer = null;
@@ -107,23 +158,6 @@
     }, 3200);
   }
 
-  function stateHasEntries(state) {
-    if (!state || typeof state !== 'object') return false;
-    const collections = ['items', 'accountingRows'];
-    for (let c = 0; c < collections.length; c++) {
-      const rows = state[collections[c]];
-      if (Array.isArray(rows) && rows.some((row) => Object.values(row || {}).some((v) => String(v || '').trim() !== ''))) {
-        return true;
-      }
-    }
-    const keys = [
-      'reportNo', 'poNo', 'prNo', 'dvNo', 'jevNo', 'serialNo',
-      'uacsCode', 'glCode', 'itemCode', 'stockNo',
-      'supplier', 'payee', 'claimantName', 'accountOf',
-    ];
-    return keys.some((key) => String(state[key] || '').trim() !== '');
-  }
-
   function searchMatchesText(text, query) {
     const q = String(query || '').trim().toLowerCase();
     if (!q) return true;
@@ -133,102 +167,6 @@
     const digits = q.replace(/[^0-9.]/g, '');
     if (!digits) return false;
     return hay.replace(/[^0-9.]/g, '').includes(digits);
-  }
-
-  function localDraftSearchText(draft) {
-    return String((draft && draft.name) || '') + ' ' + JSON.stringify((draft && draft.data) || {});
-  }
-
-  function loadStorage() {
-    if (cloud) {
-      const draft = safeJsonParse(sessionStorage.getItem(cloud.draftKey), {});
-      appState.statesByForm = draft.statesByForm || {};
-      appState.lockedByForm = draft.lockedByForm || {};
-      appState.loadedRecordByForm = draft.loadedRecordByForm || {};
-      if (getFormDef(draft.activeFormId)) appState.activeFormId = draft.activeFormId;
-      return;
-    }
-    appState.statesByForm = safeJsonParse(localStorage.getItem(STORAGE_KEY_STATES), {});
-    appState.localDrafts = safeJsonParse(localStorage.getItem(STORAGE_KEY_DRAFTS), []);
-    appState.deletedDrafts = safeJsonParse(localStorage.getItem(STORAGE_KEY_DELETED_DRAFTS), []);
-    appState.lockedByForm = safeJsonParse(localStorage.getItem(STORAGE_KEY_LOCKED), {});
-    const savedActive = localStorage.getItem(STORAGE_KEY_ACTIVE);
-    if (savedActive && (savedActive === 'dashboard' || getFormDef(savedActive))) {
-      appState.activeFormId = savedActive;
-    }
-
-    const needsV4Upgrade = !localStorage.getItem(STORAGE_KEY_SAMPLE_SEEDED);
-
-    formsList.forEach((def) => {
-      const existing = appState.statesByForm[def.id];
-      const hasEntries = existing && stateHasEntries(existing);
-      const nonEmptyRows = existing && Array.isArray(existing.items)
-        ? existing.items.filter((row) => Object.values(row || {}).some((v) => String(v || '').trim() !== '')).length
-        : 0;
-      const shouldUpgradeOldSample = needsV4Upgrade && !appState.lockedByForm[def.id] && nonEmptyRows < 5;
-      if ((!existing || !hasEntries || shouldUpgradeOldSample) && sampleMap[def.id]) {
-        appState.statesByForm[def.id] = mergeSampleIntoState(def, sampleMap[def.id]);
-      }
-    });
-
-    if (needsV4Upgrade && sampleRecords.length) {
-      seedLocalSampleRecords({ silent: true, updateExisting: true });
-      writeStatesNow();
-    }
-  }
-
-  function seedLocalSampleRecords(options) {
-    const silent = Boolean(options && options.silent);
-    const updateExisting = Boolean(options && options.updateExisting);
-    const existingIdxByKey = new Map();
-    appState.localDrafts.forEach((d, idx) => {
-      const k = String(d.formId || '') + '|' + String(d.name || '');
-      if (!existingIdxByKey.has(k)) existingIdxByKey.set(k, idx);
-    });
-    let added = 0;
-    for (let i = sampleRecords.length - 1; i >= 0; i--) {
-      const rec = sampleRecords[i];
-      const def = getFormDef(rec.formId);
-      if (!def) continue;
-      const key = def.id + '|' + rec.label;
-      const merged = mergeSampleIntoState(def, rec.data);
-      if (existingIdxByKey.has(key)) {
-        if (updateExisting) {
-          const existingIdx = existingIdxByKey.get(key);
-          appState.localDrafts[existingIdx] = {
-            name: rec.label,
-            formId: def.id,
-            savedAt: rec.savedAt || '06/2026',
-            data: merged,
-          };
-          added++;
-        }
-        continue;
-      }
-      existingIdxByKey.set(key, -1);
-      appState.localDrafts.unshift({
-        name: rec.label,
-        formId: def.id,
-        savedAt: rec.savedAt || '06/2026',
-        data: merged,
-      });
-      added++;
-    }
-    try {
-      localStorage.setItem(STORAGE_KEY_SAMPLE_SEEDED, '1');
-    } catch (_) {}
-    if (added > 0) {
-      persistLocalDrafts();
-    }
-    if (!silent) {
-      showToast(
-        added > 0
-          ? 'Added ' + added + ' June 2026 sample record(s) to Records.'
-          : 'All June 2026 sample records are already loaded.',
-        'ok'
-      );
-    }
-    return added;
   }
 
   function mergeSampleIntoState(def, sample) {
@@ -252,79 +190,6 @@
       def.recalculate(merged);
     }
     return merged;
-  }
-
-  let persistTimer = null;
-
-  function writeStatesNow() {
-    if (cloud && cloud.signedOut) return;
-    try {
-      if (cloud) {
-        const { statesByForm, lockedByForm, activeFormId, loadedRecordByForm } = appState;
-        sessionStorage.setItem(cloud.draftKey, JSON.stringify({
-          statesByForm, lockedByForm, activeFormId, loadedRecordByForm,
-        }));
-        flashSaved('Tab draft');
-        return;
-      }
-      localStorage.setItem(STORAGE_KEY_STATES, JSON.stringify(appState.statesByForm));
-      localStorage.setItem(STORAGE_KEY_ACTIVE, appState.activeFormId);
-      localStorage.setItem(STORAGE_KEY_LOCKED, JSON.stringify(appState.lockedByForm));
-      flashSaved();
-    } catch (_) {
-      flashSaved('Draft not saved');
-    }
-  }
-
-  function flushStatePersistence() {
-    if (persistTimer) {
-      clearTimeout(persistTimer);
-      persistTimer = null;
-    }
-    writeStatesNow();
-  }
-
-  function persistStates(options) {
-    const debounce = Boolean(options && options.debounce);
-    if (!debounce) {
-      if (persistTimer) {
-        clearTimeout(persistTimer);
-        persistTimer = null;
-      }
-      writeStatesNow();
-      return;
-    }
-    // Typing can fire dozens of times per second; write localStorage once the
-    // keystrokes settle instead of serializing every form on every key.
-    clearTimeout(persistTimer);
-    persistTimer = setTimeout(() => {
-      persistTimer = null;
-      writeStatesNow();
-    }, 200);
-  }
-
-  function persistLocalDrafts() {
-    try {
-      localStorage.setItem(STORAGE_KEY_DRAFTS, JSON.stringify(appState.localDrafts));
-      updateRecordsBadge();
-    } catch (_) {}
-  }
-
-  function persistDeletedDrafts() {
-    try {
-      localStorage.setItem(STORAGE_KEY_DELETED_DRAFTS, JSON.stringify(appState.deletedDrafts));
-      updateDeletedCount();
-    } catch (_) {}
-  }
-
-  let saveTimer = null;
-  function flashSaved(label) {
-    els.saveIndicator.textContent = label || 'Saved';
-    els.saveIndicator.style.opacity = '1';
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      els.saveIndicator.style.opacity = '0.85';
-    }, 1200);
   }
 
   function getFormDef(id) {
@@ -459,7 +324,7 @@
     els.recordsFilterSelect.innerHTML =
       '<option value="">All Forms</option>' +
       formsList
-        .map((f) => '<option value="' + f.id + '">' + esc(f.appendix + ' â€” ' + f.title) + '</option>')
+        .map((f) => '<option value="' + f.id + '">' + esc(f.appendix + ' — ' + f.title) + '</option>')
         .join('');
   }
 
@@ -497,14 +362,12 @@
   function updateSaveButtonLabel() {
     els.saveRecordBtn.disabled = appState.activeFormId === 'dashboard';
     const loaded = appState.loadedRecordByForm[appState.activeFormId];
-    if (appState.dbConnected && loaded && loaded.id) {
+    if (loaded && loaded.id) {
       els.saveRecordBtn.textContent = 'Update #' + loaded.id;
       els.saveRecordBtn.title = 'Update loaded Supabase record: ' + loaded.label;
     } else {
-      els.saveRecordBtn.textContent = appState.dbConnected ? 'Save to DB' : 'Save';
-      els.saveRecordBtn.title = appState.dbConnected
-        ? 'Save current form to Supabase'
-        : 'Save current form as local draft';
+      els.saveRecordBtn.textContent = 'Save to DB';
+      els.saveRecordBtn.title = 'Save current form to Supabase';
     }
   }
 
@@ -521,7 +384,7 @@
   function findRecordByRef(formId, refValue) {
     const ref = normalizeRef(refValue);
     if (!ref) return null;
-    const pool = (appState.dbConnected ? appState.dbRecords : appState.localDrafts)
+    const pool = (appState.dbRecords)
       .filter((r) => (r.form_id || r.formId) === formId);
     const sorted = pool.slice().sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
     const candidatesOf = (r) => {
@@ -536,7 +399,7 @@
   function findLoadedRecordForForm(formId) {
     const loaded = appState.loadedRecordByForm[formId];
     if (!loaded || !loaded.id) return null;
-    const pool = appState.dbConnected ? appState.dbRecords : appState.localDrafts;
+    const pool = appState.dbRecords;
     return pool.find((r) => String(r.id) === String(loaded.id)) || { id: loaded.id, form_id: formId, record_label: loaded.label };
   }
 
@@ -677,11 +540,9 @@
 
   function buildDashboardHtml() {
     const visibleForms = formsList.filter((f) => DASHBOARD_FORM_IDS.indexOf(f.id) !== -1);
-    const recordCount = appState.dbConnected
-      ? appState.dbRecords.length
-      : appState.localDrafts.filter((d) => KEPT_FORM_IDS.indexOf(d.formId) !== -1).length;
-    const storageLabel = appState.dbConnected ? 'Supabase' : 'Local';
-    const storageSub = appState.dbConnected ? 'Private records' : 'Browser storage';
+    const recordCount = appState.dbRecords.length;
+    const storageLabel = 'Supabase';
+    const storageSub = 'Private records';
 
     const cards = visibleForms
       .map((form) => {
@@ -721,13 +582,8 @@
       weekday: 'long', month: 'long', day: 'numeric', year: 'numeric',
     });
 
-    const localVisible = appState.localDrafts
-      .map((d, idx) => ({ d, idx }))
-      .filter(({ d }) => KEPT_FORM_IDS.indexOf(d.formId) !== -1);
-    const recent = appState.dbConnected
-      ? appState.dbRecords.slice(0, 6)
-      : localVisible.slice(0, 6);
-    const recentTotal = appState.dbConnected ? appState.dbRecords.length : localVisible.length;
+    const recent = appState.dbRecords.slice(0, 6);
+    const recentTotal = appState.dbRecords.length;
     const recentHtml = recent.length
       ? '<section class="dash-recent">' +
         '<div class="dash-section-head">' +
@@ -737,33 +593,15 @@
         '<div class="dash-recent-list">' +
         recent
           .map((item) => {
-            if (appState.dbConnected) {
-              const rec = item;
-              const visual = getFormVisual(rec.form_id);
-              const appendix = String(rec.appendix || '').replace('Appendix ', 'App. ');
-              const meta = [appendix, '#' + rec.id, rec.reference_no].filter(Boolean).join(' â€¢ ');
-              return (
-                '<button type="button" class="dash-recent-item dash-accent-' + visual.accent + '" data-open-record="' + esc(String(rec.id)) + '">' +
-                '<span class="dash-recent-icon">' + visual.icon + '</span>' +
-                '<span class="dash-recent-main">' +
-                '<span class="dash-recent-title">' + esc(rec.record_label || 'Untitled record') + '</span>' +
-                '<span class="dash-recent-sub">' + esc(meta) + '</span>' +
-                '</span>' +
-                '<span class="dash-recent-arrow" aria-hidden="true">&#8594;</span>' +
-                '</button>'
-              );
-            }
-            const d = item.d;
-            const def = getFormDef(d.formId);
-            const visual = getFormVisual(d.formId);
-            const appendix = def ? def.appendix.replace('Appendix ', 'App. ') : d.formId;
-            const amtRaw = (d.data && (d.data.grandTotal || d.data.amountDue || d.data.totalAmount || d.data.totalDebit)) || '';
-            const meta = [appendix, amtRaw ? 'â‚±' + amtRaw : '', d.savedAt].filter(Boolean).join(' â€¢ ');
+            const rec = item;
+            const visual = getFormVisual(rec.form_id);
+            const appendix = String(rec.appendix || '').replace('Appendix ', 'App. ');
+            const meta = [appendix, '#' + rec.id, rec.reference_no].filter(Boolean).join(' • ');
             return (
-              '<button type="button" class="dash-recent-item dash-accent-' + visual.accent + '" data-open-local-record="' + item.idx + '">' +
+              '<button type="button" class="dash-recent-item dash-accent-' + visual.accent + '" data-open-record="' + esc(String(rec.id)) + '">' +
               '<span class="dash-recent-icon">' + visual.icon + '</span>' +
               '<span class="dash-recent-main">' +
-              '<span class="dash-recent-title">' + esc(d.name || 'Untitled draft') + '</span>' +
+              '<span class="dash-recent-title">' + esc(rec.record_label || 'Untitled record') + '</span>' +
               '<span class="dash-recent-sub">' + esc(meta) + '</span>' +
               '</span>' +
               '<span class="dash-recent-arrow" aria-hidden="true">&#8594;</span>' +
@@ -784,10 +622,10 @@
       '<div class="dash-date"><span class="dash-live-dot"></span>' + esc(today) + '</div>' +
       '</div>' +
       '<h2 class="dash-main-title">Document Dashboard</h2>' +
-      '<p class="dash-subtitle">' + esc(greeting) + ' â€” everything you need to prepare, review, and print official COA forms.</p>' +
+      '<p class="dash-subtitle">' + esc(greeting) + ' — everything you need to prepare, review, and print official COA forms.</p>' +
       '<div class="dash-stats">' +
       dashStat('Active forms', visibleForms.length, 'blue', 'Focused set', STAT_ICONS.forms) +
-      dashStat('Saved records', recordCount, 'emerald', appState.dbConnected ? 'In database' : 'In browser', STAT_ICONS.records) +
+      dashStat('Saved records', recordCount, 'emerald', 'In database', STAT_ICONS.records) +
       dashStat('Storage', storageLabel, 'violet', storageSub, STAT_ICONS.storage) +
       dashStat('PDF mode', 'Locked', 'amber', 'Print-ready', STAT_ICONS.pdf) +
       '</div>' +
@@ -817,7 +655,7 @@
       const prNo = String(state.prNo || '').trim();
       const poNo = String(state.poNo || '').trim();
       const dvNo = String(state.dvNo || '').trim();
-      const pool = (appState.dbConnected ? appState.dbRecords : (appState.localDrafts||[]));
+      const pool = appState.dbRecords;
       const byForm = (formId) => pool.filter(r => (r.form_id||r.formId) === formId).map(r => ({ rec:r, d:r.data||r.state||{} }));
 
       if (def.id === 'appendix60') {
@@ -1023,7 +861,7 @@
     if (ref) parts.push(ref);
     if (party) parts.push(party);
     if (parts.length === 1) parts.push(new Date().toLocaleDateString());
-    return parts.join(' â€” ');
+    return parts.join(' — ');
   }
 
   // Keep complete records for linked references and keyword/amount search.
@@ -1100,23 +938,6 @@
     showToast('Loaded record #' + rec.id + '.', 'ok');
   }
 
-  function loadLocalDraft(idx) {
-    const draft = appState.localDrafts[idx];
-    const def = draft && getFormDef(draft.formId);
-    if (!draft || !def) return false;
-    appState.statesByForm[def.id] = Object.assign(
-      def.createInitialState(),
-      clone(draft.data)
-    );
-    appState.lockedByForm[def.id] = false;
-    appState.activeFormId = def.id;
-    persistStates();
-    renderActiveForm();
-    els.recordsModal.hidden = true;
-    showToast('Loaded local draft.', 'ok');
-    return true;
-  }
-
   function renderSideSearchResults(results) {
     if (!results.length) {
       els.sideSearchResults.innerHTML = '<div class="side-search-empty">No matching records.</div>';
@@ -1152,35 +973,15 @@
     }
     let results = [];
     try {
-      if (appState.dbConnected) {
-        results = filteredRecords(appState.dbRecords, q)
-          .slice(0, 7)
-          .map((rec) => ({
-            kind: 'db',
-            id: rec.id,
-            label: rec.record_label,
-            appendix: rec.appendix,
-            amount: Number(rec.total_amount || 0),
-          }));
-      } else {
-        results = appState.localDrafts
-          .map((draft, idx) => ({ draft, idx }))
-          .filter(({ draft }) => (
-            KEPT_FORM_IDS.indexOf(draft.formId) !== -1 &&
-            searchMatchesText(localDraftSearchText(draft), q)
-          ))
-          .slice(0, 7)
-          .map(({ draft, idx }) => {
-            const def = getFormDef(draft.formId);
-            return {
-              kind: 'local',
-              id: idx,
-              label: draft.name || 'Untitled draft',
-              appendix: def ? def.appendix : '',
-              amount: 0,
-            };
-          });
-      }
+      results = filteredRecords(appState.dbRecords, q)
+        .slice(0, 7)
+        .map((rec) => ({
+          kind: 'db',
+          id: rec.id,
+          label: rec.record_label,
+          appendix: rec.appendix,
+          amount: Number(rec.total_amount || 0),
+        }));
     } catch (_) {
       results = [];
     }
@@ -1189,20 +990,14 @@
   }
 
   function updateRecordsBadge() {
-    if (appState.dbConnected) {
-      els.recordsCount.textContent = String(appState.dbRecords.length);
-    } else {
-      els.recordsCount.textContent = String(
-        appState.localDrafts.filter((d) => KEPT_FORM_IDS.indexOf(d.formId) !== -1).length
-      );
-    }
+    els.recordsCount.textContent = String(appState.dbRecords.length);
     updateDeletedCount();
     syncSideRecordsCount();
   }
 
   function updateDeletedCount() {
     if (!els.deletedRecordsCount) return;
-    const count = appState.dbConnected ? appState.dbDeletedRecords.length : appState.deletedDrafts.length;
+    const count = appState.dbDeletedRecords.length;
     els.deletedRecordsCount.textContent = String(count);
   }
 
@@ -1216,39 +1011,26 @@
     updateDeletedCount();
   }
 
-  async function saveNewToDbOrLocal(label) {
+  async function saveNewToDb(label) {
     const def = getActiveFormDef();
     const state = getActiveState();
     if (appState.autoCalc && typeof def.recalculate === 'function') {
       def.recalculate(state);
     }
 
-    if (appState.dbConnected) {
-      const res = await cloud.insert(cloud.record(def, state, label));
-      applyDbChange(res);
-      appState.loadedRecordByForm[def.id] = { id: res.id, label };
-      syncLinkedRefs(def.id, state);
-      updateSaveButtonLabel();
-      renderActiveForm();
-      flashSaved('Saved #' + res.id);
-      showToast('Saved record #' + res.id + ' to Supabase.', 'ok');
-    } else {
-      appState.localDrafts.unshift({
-        name: label,
-        formId: def.id,
-        savedAt: new Date().toLocaleString(),
-        data: clone(state),
-      });
-      persistLocalDrafts();
-      flashSaved('Draft Saved');
-      showToast('Saved local draft.', 'ok');
-    }
+    const res = await cloud.insert(cloud.record(def, state, label));
+    applyDbChange(res);
+    appState.loadedRecordByForm[def.id] = { id: res.id, label };
+    syncLinkedRefs(def.id, state);
+    updateSaveButtonLabel();
+    renderActiveForm();
+    showToast('Saved record #' + res.id + ' to Supabase.', 'ok');
   }
 
   async function updateLoadedInDb(label) {
     const def = getActiveFormDef();
     const loaded = appState.loadedRecordByForm[def.id];
-    if (!appState.dbConnected || !loaded || !loaded.id) return;
+    if (!loaded || !loaded.id) return;
     const state = getActiveState();
     if (appState.autoCalc && typeof def.recalculate === 'function') {
       def.recalculate(state);
@@ -1260,18 +1042,12 @@
     syncLinkedRefs(def.id, state);
     updateSaveButtonLabel();
     renderActiveForm();
-    flashSaved('Updated #' + loaded.id);
     showToast('Updated record #' + loaded.id + ' in Supabase.', 'ok');
   }
 
   function renderRecordsBreakdown() {
     if (!els.recordsBreakdown) return;
-    const dbSource = appState.dbRecords;
-    const source = appState.dbConnected
-      ? dbSource.map((r) => r.form_id)
-      : appState.localDrafts
-          .filter((d) => KEPT_FORM_IDS.indexOf(d.formId) !== -1)
-          .map((d) => d.formId);
+    const source = appState.dbRecords.map((r) => r.form_id);
 
     const counts = {};
     KEPT_FORM_IDS.forEach((id) => { counts[id] = 0; });
@@ -1303,71 +1079,30 @@
       renderDeletedRecordsList();
       return;
     }
-    if (appState.dbConnected) {
-      const list = filteredRecords(appState.dbRecords, els.recordsSearchInput.value.trim(), els.recordsFilterSelect.value);
-      if (!list.length) {
-        els.recordsList.innerHTML =
-          '<div class="empty-state">No matching records in Supabase. Click <strong>Save as New</strong> or <strong>Import File</strong> to add records.</div>';
-        return;
-      }
-      els.recordsList.innerHTML = list
-        .map((rec) => {
-          const amtNum = Number(rec.total_amount || 0);
-          const amtText = amtNum > 0 ? ' &bull; â‚±' + amtNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
-          return (
-            '<div class="draft-item">' +
-            '<div>' +
-            '<div class="draft-meta-title">#' + rec.id + ' &mdash; ' + esc(rec.record_label) + '</div>' +
-            '<div class="draft-meta-sub">' +
-            esc(rec.appendix + ' (' + rec.form_title + ')') +
-            (rec.reference_no ? ' &bull; Ref: ' + esc(rec.reference_no) : '') +
-            amtText +
-            ' &bull; ' + esc(rec.updated_at || '') +
-            '</div>' +
-            '</div>' +
-            '<div class="draft-actions">' +
-            '<button type="button" class="btn btn-secondary btn-sm" data-load-db="' + rec.id + '">Load</button>' +
-            '<button type="button" class="btn btn-danger-outline btn-sm" data-del-db="' + rec.id + '">Delete</button>' +
-            '</div>' +
-            '</div>'
-          );
-        })
-        .join('');
-      return;
-    }
-
-    const q = els.recordsSearchInput.value.trim().toLowerCase();
-    const f = els.recordsFilterSelect.value;
-    const filtered = appState.localDrafts
-      .map((d, idx) => ({ d, idx }))
-      .filter(({ d }) => {
-        if (KEPT_FORM_IDS.indexOf(d.formId) === -1) return false;
-        if (f && d.formId !== f) return false;
-        if (!q) return true;
-        return searchMatchesText(localDraftSearchText(d), q);
-      });
-
-    if (filtered.length === 0) {
+    const list = filteredRecords(appState.dbRecords, els.recordsSearchInput.value.trim(), els.recordsFilterSelect.value);
+    if (!list.length) {
       els.recordsList.innerHTML =
-        '<div class="empty-state">No saved local drafts match your search.</div>';
+        '<div class="empty-state">No matching records in Supabase. Click <strong>Save as New</strong> or <strong>Import File</strong> to add records.</div>';
       return;
     }
-
-    els.recordsList.innerHTML = filtered
-      .map(({ d, idx }) => {
-        const def = getFormDef(d.formId);
-        const label = def ? def.appendix + ' â€” ' + def.title : d.formId;
-        const amtRaw = (d.data && (d.data.grandTotal || d.data.amountDue || d.data.totalAmount || d.data.totalDebit)) || '';
-        const amtText = amtRaw ? ' &bull; â‚±' + esc(String(amtRaw)) : '';
+    els.recordsList.innerHTML = list
+      .map((rec) => {
+        const amtNum = Number(rec.total_amount || 0);
+        const amtText = amtNum > 0 ? ' &bull; ₱' + amtNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
         return (
           '<div class="draft-item">' +
           '<div>' +
-          '<div class="draft-meta-title">' + esc(d.name) + '</div>' +
-          '<div class="draft-meta-sub">' + esc(label) + amtText + ' &bull; ' + esc(d.savedAt) + '</div>' +
+          '<div class="draft-meta-title">#' + rec.id + ' &mdash; ' + esc(rec.record_label) + '</div>' +
+          '<div class="draft-meta-sub">' +
+          esc(rec.appendix + ' (' + rec.form_title + ')') +
+          (rec.reference_no ? ' &bull; Ref: ' + esc(rec.reference_no) : '') +
+          amtText +
+          ' &bull; ' + esc(rec.updated_at || '') +
+          '</div>' +
           '</div>' +
           '<div class="draft-actions">' +
-          '<button type="button" class="btn btn-secondary btn-sm" data-load-local="' + idx + '">Load</button>' +
-          '<button type="button" class="btn btn-danger-outline btn-sm" data-del-local="' + idx + '">Delete</button>' +
+          '<button type="button" class="btn btn-secondary btn-sm" data-load-db="' + rec.id + '">Load</button>' +
+          '<button type="button" class="btn btn-danger-outline btn-sm" data-del-db="' + rec.id + '">Delete</button>' +
           '</div>' +
           '</div>'
         );
@@ -1379,68 +1114,29 @@
     const q = els.recordsSearchInput.value.trim().toLowerCase();
     const f = els.recordsFilterSelect.value;
 
-    if (appState.dbConnected) {
-      const list = filteredRecords(appState.dbDeletedRecords, q, f);
-      if (!list.length) {
-        els.recordsList.innerHTML =
-          '<div class="empty-state">No recently deleted records.</div>';
-        return;
-      }
-      els.recordsList.innerHTML = list
-        .map((rec) => {
-          const amtNum = Number(rec.total_amount || 0);
-          const amtText = amtNum > 0 ? ' &bull; \u20B1' + amtNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
-          return (
-            '<div class="draft-item is-deleted">' +
-            '<div>' +
-            '<div class="draft-meta-title">#' + rec.id + ' &mdash; ' + esc(rec.record_label) + '</div>' +
-            '<div class="draft-meta-sub">' +
-            esc(rec.appendix + ' (' + rec.form_title + ')') +
-            amtText +
-            ' &bull; Deleted ' + esc(rec.deleted_at || '') +
-            '</div>' +
-            '</div>' +
-            '<div class="draft-actions">' +
-            '<button type="button" class="btn btn-secondary btn-sm" data-restore-db="' + rec.id + '">Restore</button>' +
-            '<button type="button" class="btn btn-danger-outline btn-sm" data-purge-db="' + rec.id + '">Delete Forever</button>' +
-            '</div>' +
-            '</div>'
-          );
-        })
-        .join('');
-      return;
-    }
-
-    const filtered = appState.deletedDrafts
-      .map((d, idx) => ({ d, idx }))
-      .filter(({ d }) => {
-        if (KEPT_FORM_IDS.indexOf(d.formId) === -1) return false;
-        if (f && d.formId !== f) return false;
-        if (!q) return true;
-        return searchMatchesText(localDraftSearchText(d), q);
-      });
-
-    if (!filtered.length) {
+    const list = filteredRecords(appState.dbDeletedRecords, q, f);
+    if (!list.length) {
       els.recordsList.innerHTML =
-        '<div class="empty-state">No recently deleted drafts.</div>';
+        '<div class="empty-state">No recently deleted records.</div>';
       return;
     }
-
-    els.recordsList.innerHTML = filtered
-      .map(({ d, idx }) => {
-        const def = getFormDef(d.formId);
-        const label = def ? def.appendix + ' \u2014 ' + def.title : d.formId;
-        const amtRaw = (d.data && (d.data.grandTotal || d.data.amountDue || d.data.totalAmount || d.data.totalDebit)) || '';
-        const amtText = amtRaw ? ' &bull; \u20B1' + esc(String(amtRaw)) : '';
+    els.recordsList.innerHTML = list
+      .map((rec) => {
+        const amtNum = Number(rec.total_amount || 0);
+        const amtText = amtNum > 0 ? ' &bull; \u20B1' + amtNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
         return (
           '<div class="draft-item is-deleted">' +
           '<div>' +
-          '<div class="draft-meta-title">' + esc(d.name) + '</div>' +
-          '<div class="draft-meta-sub">' + esc(label) + amtText + ' &bull; Deleted ' + esc(d.deletedAt || '') + '</div>' +
+          '<div class="draft-meta-title">#' + rec.id + ' &mdash; ' + esc(rec.record_label) + '</div>' +
+          '<div class="draft-meta-sub">' +
+          esc(rec.appendix + ' (' + rec.form_title + ')') +
+          amtText +
+          ' &bull; Deleted ' + esc(rec.deleted_at || '') +
+          '</div>' +
           '</div>' +
           '<div class="draft-actions">' +
-          '<button type="button" class="btn btn-secondary btn-sm" data-restore-local="' + idx + '">Restore</button>' +
-          '<button type="button" class="btn btn-danger-outline btn-sm" data-purge-local="' + idx + '">Delete Forever</button>' +
+          '<button type="button" class="btn btn-secondary btn-sm" data-restore-db="' + rec.id + '">Restore</button>' +
+          '<button type="button" class="btn btn-danger-outline btn-sm" data-purge-db="' + rec.id + '">Delete Forever</button>' +
           '</div>' +
           '</div>'
         );
@@ -1454,7 +1150,7 @@
     const loaded = appState.loadedRecordByForm[def.id];
 
     els.recordLabelInput.value = loaded && loaded.label ? loaded.label : suggestRecordLabel(def, state);
-    els.updateRecordBtn.hidden = !(appState.dbConnected && loaded && loaded.id);
+    els.updateRecordBtn.hidden = !(loaded && loaded.id);
     if (!els.updateRecordBtn.hidden) {
       els.updateRecordBtn.textContent = 'Update #' + loaded.id;
     }
@@ -1470,12 +1166,8 @@
       }, 30);
     }
 
-    if (appState.dbConnected) {
-      renderRecordsList();
-      fetchDbRecords().then(renderRecordsList).catch((err) => showToast('Refresh failed: ' + err.message, 'error'));
-    } else {
-      renderRecordsList();
-    }
+    renderRecordsList();
+    fetchDbRecords().then(renderRecordsList).catch((err) => showToast('Refresh failed: ' + err.message, 'error'));
   }
 
   function bindEvents() {
@@ -1530,23 +1222,6 @@
           .finally(() => recordBtn.classList.remove('is-loading'));
         return;
       }
-
-      const localBtn = e.target.closest('[data-open-local-record]');
-      if (localBtn) {
-        const idx = Number(localBtn.getAttribute('data-open-local-record'));
-        const draft = appState.localDrafts[idx];
-        if (!draft || !getFormDef(draft.formId)) return;
-        const def = getFormDef(draft.formId);
-        appState.statesByForm[def.id] = Object.assign(
-          def.createInitialState(),
-          clone(draft.data)
-        );
-        appState.lockedByForm[def.id] = false;
-        appState.activeFormId = def.id;
-        persistStates();
-        renderActiveForm();
-        showToast('Loaded ' + draft.name + '.', 'ok');
-      }
     });
 
     els.paperSizeSelect.addEventListener('change', () => {
@@ -1555,6 +1230,7 @@
         paper: els.paperSizeSelect.value,
         orientation: els.orientationSelect.value,
       };
+      persistStates();
       updatePageSetup();
     });
 
@@ -1564,12 +1240,14 @@
         paper: els.paperSizeSelect.value,
         orientation: els.orientationSelect.value,
       };
+      persistStates();
       updatePageSetup();
     });
 
     els.autoCalcToggle.addEventListener('change', () => {
       appState.autoCalc = els.autoCalcToggle.checked;
       renderActiveForm();
+      persistStates();
     });
 
     els.loadSampleBtn.addEventListener('click', () => {
@@ -1580,13 +1258,9 @@
             delete appState.loadedRecordByForm[def.id];
           }
         });
-        if (!appState.dbConnected && sampleRecords.length) {
-          seedLocalSampleRecords({ silent: true, updateExisting: true });
-        }
         persistStates();
         renderDashboard();
-        flashSaved('Samples Loaded');
-        showToast(cloud ? 'Samples loaded. Save each form to add it to Supabase.' : 'Loaded samples into forms and local Records.', 'ok');
+        showToast('Samples loaded. Save each form to add it to Records.', 'ok');
         return;
       }
 
@@ -1601,7 +1275,6 @@
         delete appState.loadedRecordByForm[def.id];
         persistStates();
         renderActiveForm();
-        flashSaved('Sample ' + (nextIdx + 1) + '/' + sets.length);
         showToast('Loaded Sample ' + (nextIdx + 1) + ' of ' + sets.length + ': ' + chosen.label, 'ok');
         return;
       }
@@ -1615,7 +1288,6 @@
       delete appState.loadedRecordByForm[def.id];
       persistStates();
       renderActiveForm();
-      flashSaved('Sample Loaded');
       showToast('Loaded sample data for ' + def.appendix + '.', 'ok');
     });
 
@@ -1623,7 +1295,7 @@
       const def = getActiveFormDef();
       const loaded = appState.loadedRecordByForm[def.id];
       try {
-        if (appState.dbConnected && loaded && loaded.id) {
+        if (loaded && loaded.id) {
           await updateLoadedInDb(loaded.label);
         } else {
           openRecordsModal(true);
@@ -1786,20 +1458,13 @@
     }
 
     async function exportFullBackup() {
-      let exportedRecords = [];
-      if (appState.dbConnected) {
-        await fetchDbRecords();
-        exportedRecords = appState.dbRecords.map((row) => ({
-          formId: row.form_id,
-          label: row.record_label,
-          savedAt: row.record_date || row.updated_at,
-          data: row.data,
-        }));
-      } else {
-        exportedRecords = appState.localDrafts
-          .filter((d) => KEPT_FORM_IDS.indexOf(d.formId) !== -1)
-          .map((d) => clone(d));
-      }
+      await fetchDbRecords();
+      const exportedRecords = appState.dbRecords.map((row) => ({
+        formId: row.form_id,
+        label: row.record_label,
+        savedAt: row.record_date || row.updated_at,
+        data: row.data,
+      }));
 
       const payload = {
         type: 'nexus-gam-backup',
@@ -1816,39 +1481,15 @@
     function exportRecordsCsv() {
       const f = els.recordsFilterSelect.value;
       const q = els.recordsSearchInput.value.trim().toLowerCase();
-      let rows;
-      if (appState.dbConnected) {
-        rows = filteredRecords(appState.dbRecords, q, f).map((r) => ({
-          label: r.record_label,
-          appendix: r.appendix,
-          title: r.form_title,
-          ref: r.reference_no,
-          party: r.payee_or_party,
-          date: r.record_date,
-          amount: r.total_amount,
-        }));
-      } else {
-        rows = appState.localDrafts
-          .filter((d) => {
-            if (KEPT_FORM_IDS.indexOf(d.formId) === -1) return false;
-            if (f && d.formId !== f) return false;
-            if (!q) return true;
-            return searchMatchesText(localDraftSearchText(d), q);
-          })
-          .map((d) => {
-            const def = getFormDef(d.formId);
-            const data = d.data || {};
-            return {
-              label: d.name,
-              appendix: def ? def.appendix : d.formId,
-              title: def ? def.title : '',
-              ref: data.reportNo || data.poNo || data.prNo || data.dvNo || data.jevNo || '',
-              party: data.supplier || data.payee || data.officeSection || '',
-              date: data.date || data.periodCovered || d.savedAt || '',
-              amount: data.grandTotal || data.amountDue || data.totalAmount || data.totalDebit || '',
-            };
-          });
-      }
+      const rows = filteredRecords(appState.dbRecords, q, f).map((r) => ({
+        label: r.record_label,
+        appendix: r.appendix,
+        title: r.form_title,
+        ref: r.reference_no,
+        party: r.payee_or_party,
+        date: r.record_date,
+        amount: r.total_amount,
+      }));
 
       const header = ['Record Label', 'Appendix', 'Form Title', 'Reference No.', 'Payee / Party', 'Date / Period', 'Amount'];
       const lines = [header.map(csvCell).join(',')].concat(
@@ -1860,68 +1501,30 @@
     }
 
     async function saveImportedRecordEntry(def, state, label) {
-      if (appState.dbConnected) {
-        applyDbChange(await cloud.insert(cloud.record(def, state, label)));
-      } else {
-        const exists = appState.localDrafts.some((d) => d.formId === def.id && d.name === label);
-        if (!exists) {
-          appState.localDrafts.unshift({
-            name: label,
-            formId: def.id,
-            savedAt: state.date || new Date().toLocaleDateString(),
-            data: clone(state),
-          });
-          persistLocalDrafts();
-        }
-      }
+      applyDbChange(await cloud.insert(cloud.record(def, state, label)));
     }
 
     async function importBatchRecords(recordsArray) {
       let importedCount = 0;
-      if (appState.dbConnected) {
-        const payloadRecords = [];
-        recordsArray.forEach((rec) => {
-          const fid = rec.formId || rec.form_id;
-          const def = getFormDef(fid);
-          if (!def) return;
-          // Accept a JSON export of the previous MySQL form_records table too.
-          const data = rec.data ?? rec.form_data;
-          const parsed = typeof data === 'string' ? JSON.parse(data) : data;
-          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-            throw new Error('Missing form data for ' + def.appendix);
-          }
-          if (rec.deleted_at) return;
-          const state = mergeSampleIntoState(def, parsed);
-          const label = rec.label || rec.name || rec.record_label || suggestRecordLabel(def, state);
-          payloadRecords.push(cloud.record(def, state, label));
-        });
-        if (payloadRecords.length) {
-          importedCount = await cloud.importRows(payloadRecords);
-          await fetchDbRecords();
+      const payloadRecords = [];
+      recordsArray.forEach((rec) => {
+        const fid = rec.formId || rec.form_id;
+        const def = getFormDef(fid);
+        if (!def) return;
+        // Accept a JSON export of the previous MySQL form_records table too.
+        const data = rec.data ?? rec.form_data;
+        const parsed = typeof data === 'string' ? JSON.parse(data) : data;
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          throw new Error('Missing form data for ' + def.appendix);
         }
-      } else {
-        const existingKeys = new Set(
-          appState.localDrafts.map((d) => String(d.formId || '') + '|' + String(d.name || ''))
-        );
-        for (let i = recordsArray.length - 1; i >= 0; i--) {
-          const rec = recordsArray[i];
-          const fid = rec.formId || rec.form_id;
-          const def = getFormDef(fid);
-          if (!def) continue;
-          const state = mergeSampleIntoState(def, rec.data || {});
-          const label = rec.label || rec.name || rec.record_label || suggestRecordLabel(def, state);
-          const key = def.id + '|' + label;
-          if (existingKeys.has(key)) continue;
-          existingKeys.add(key);
-          appState.localDrafts.unshift({
-            name: label,
-            formId: def.id,
-            savedAt: rec.savedAt || state.date || new Date().toLocaleDateString(),
-            data: state,
-          });
-          importedCount++;
-        }
-        if (importedCount > 0) persistLocalDrafts();
+        if (rec.deleted_at) return;
+        const state = mergeSampleIntoState(def, parsed);
+        const label = rec.label || rec.name || rec.record_label || suggestRecordLabel(def, state);
+        payloadRecords.push(cloud.record(def, state, label));
+      });
+      if (payloadRecords.length) {
+        importedCount = await cloud.importRows(payloadRecords);
+        await fetchDbRecords();
       }
       return importedCount;
     }
@@ -2035,7 +1638,7 @@
           delete appState.loadedRecordByForm[def.id];
           appState.activeFormId = def.id;
           persistStates();
-          await saveImportedRecordEntry(def, merged, 'Imported â€” ' + suggestRecordLabel(def, merged));
+          await saveImportedRecordEntry(def, merged, 'Imported — ' + suggestRecordLabel(def, merged));
           renderActiveForm();
           if (!els.recordsModal.hidden) renderRecordsList();
           showToast('Imported into ' + def.appendix + ' and saved to Records.', 'ok');
@@ -2085,14 +1688,9 @@
     els.sideSearchResults.addEventListener('click', async (e) => {
       const item = e.target.closest('[data-side-load]');
       if (item) {
-        const kind = item.getAttribute('data-side-kind');
         const id = Number(item.getAttribute('data-side-load'));
         try {
-          if (kind === 'local') {
-            loadLocalDraft(id);
-          } else {
-            await loadDbRecord(id);
-          }
+          await loadDbRecord(id);
           els.sideSearchResults.hidden = true;
         } catch (err) {
           showToast('Load failed: ' + err.message, 'error');
@@ -2152,9 +1750,9 @@
         return;
       }
       try {
-        await saveNewToDbOrLocal(label);
+        await saveNewToDb(label);
         renderRecordsList();
-        els.updateRecordBtn.hidden = !appState.dbConnected;
+        els.updateRecordBtn.hidden = false;
         const loaded = appState.loadedRecordByForm[appState.activeFormId];
         if (loaded && loaded.id) {
           els.updateRecordBtn.textContent = 'Update #' + loaded.id;
@@ -2233,75 +1831,33 @@
         }
         return;
       }
-
-      const loadLocalBtn = e.target.closest('[data-load-local]');
-      if (loadLocalBtn) {
-        const idx = Number(loadLocalBtn.getAttribute('data-load-local'));
-        loadLocalDraft(idx);
-        return;
-      }
-
-      const delLocalBtn = e.target.closest('[data-del-local]');
-      if (delLocalBtn) {
-        const idx = Number(delLocalBtn.getAttribute('data-del-local'));
-        const draft = appState.localDrafts[idx];
-        if (!draft) return;
-        appState.localDrafts.splice(idx, 1);
-        appState.deletedDrafts.unshift(Object.assign({}, draft, { deletedAt: new Date().toLocaleString() }));
-        persistLocalDrafts();
-        persistDeletedDrafts();
-        renderRecordsList();
-        showToast('Moved local draft to Recently Deleted.', 'ok');
-        return;
-      }
-
-      const restoreLocalBtn = e.target.closest('[data-restore-local]');
-      if (restoreLocalBtn) {
-        const idx = Number(restoreLocalBtn.getAttribute('data-restore-local'));
-        const draft = appState.deletedDrafts[idx];
-        if (!draft) return;
-        appState.deletedDrafts.splice(idx, 1);
-        const restored = Object.assign({}, draft);
-        delete restored.deletedAt;
-        appState.localDrafts.unshift(restored);
-        persistLocalDrafts();
-        persistDeletedDrafts();
-        renderRecordsList();
-        showToast('Restored local draft.', 'ok');
-        return;
-      }
-
-      const purgeLocalBtn = e.target.closest('[data-purge-local]');
-      if (purgeLocalBtn) {
-        const idx = Number(purgeLocalBtn.getAttribute('data-purge-local'));
-        if (!confirm('Permanently delete this draft? This cannot be undone.')) return;
-        appState.deletedDrafts.splice(idx, 1);
-        persistDeletedDrafts();
-        renderRecordsList();
-        showToast('Draft permanently deleted.', 'ok');
-      }
     });
   }
 
   async function init() {
-    cloud = await global.setupAccount();
-    appState.dbConnected = Boolean(cloud);
-    els.recordsModalSub.textContent = cloud
-      ? 'Your private Supabase records'
-      : 'Local drafts saved in this browser';
-    if (cloud) els.saveIndicator.title = 'Tab draft only. Use Save to DB to store changes in Supabase.';
+    els.recordsModalSub.textContent = 'Your private Supabase records';
     populateFilterDropdown();
-    loadStorage();
-    global.addEventListener('pagehide', flushStatePersistence);
+    await loadWorkspace();
+    cloud.flush = flush;
+    els.saveIndicator.onclick = () => dirty ? flush() : global.location.reload();
+    global.addEventListener('online', flush);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) flush();
+    });
+    global.addEventListener('beforeunload', (event) => {
+      if ((dirty || saving) && !cloud.signedOut) {
+        flush();
+        event.preventDefault();
+        event.returnValue = true;
+      }
+    });
     updateRecordsBadge();
     bindEvents();
     renderActiveForm();
-    if (cloud) {
-      try {
-        await fetchDbRecords();
-      } catch (err) {
-        showToast('Supabase unavailable. Open Records to retry. ' + err.message, 'error');
-      }
+    try {
+      await fetchDbRecords();
+    } catch (err) {
+      showToast('Supabase unavailable. Open Records to retry. ' + err.message, 'error');
     }
   }
 

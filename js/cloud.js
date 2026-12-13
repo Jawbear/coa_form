@@ -17,6 +17,7 @@
     });
 
     const table = () => client.from('form_records');
+    const workspace = () => client.from('form_workspaces');
     const columns = 'id,form_id,appendix,form_title,record_label,reference_no,entity_name,' +
       'fund_cluster,payee_or_party,record_date,total_amount,deleted_at,updated_at,data:form_data';
 
@@ -64,6 +65,16 @@
     const one = (request) => result(request.select(columns).single());
     return {
       auth: client.auth,
+      loadWorkspace: () => result(workspace().select('draft,revision').maybeSingle()),
+      async saveWorkspace(draft, revision) {
+        const write = revision
+          ? workspace().update({ draft }).eq('revision', revision)
+          : workspace().insert({ draft });
+        const { data, error } = await write.select('revision').maybeSingle();
+        if (error && error.code !== '23505') throw error;
+        if (!data) throw new Error('The draft changed on another device. Export your edits before reloading.');
+        return data.revision;
+      },
       list,
       record,
       load: (id) => result(table().select(columns).eq('id', id).is('deleted_at', null).single()),

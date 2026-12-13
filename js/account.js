@@ -2,115 +2,137 @@
   'use strict';
 
   async function setupAccount() {
-    const badge = document.getElementById('dbStatusBadge');
-    const dialog = document.getElementById('accountDialog');
     const form = document.getElementById('signInForm');
-    const signOut = document.getElementById('signOutBtn');
-    const info = document.getElementById('accountInfo');
-    const error = document.getElementById('accountError');
+    const error = document.getElementById('loginError');
+    const submit = document.getElementById('loginSubmit');
+    const password = document.getElementById('loginPassword');
+    const toggle = document.getElementById('togglePassword');
 
     function report(message) {
       error.textContent = message;
       error.hidden = !message;
     }
 
-    badge.disabled = false;
-    badge.onclick = () => dialog.showModal();
-    document.getElementById('closeAccount').onclick = () => dialog.close();
-    form.hidden = true;
-    const projectKey = 'gam_supabase_project';
-    const project = document.getElementById('projectForm');
-    const forget = document.getElementById('forgetProject');
-    const defaults = global.GAM_SUPABASE;
-    const useLocalConfig = !defaults.url && !defaults.publishableKey;
-    if (useLocalConfig && !localStorage.getItem(projectKey)) {
-      badge.textContent = 'Local · Connect';
-      project.hidden = false;
-      info.textContent = 'Use the values from your Supabase Connect panel. This browser will remember the project. Never enter a secret key or database password here.';
-      project.onsubmit = (event) => {
-        event.preventDefault();
-        const url = project.elements.projectUrl.value.trim().replace(/\/$/, '');
-        const publishableKey = project.elements.publishableKey.value.trim();
-        if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(url) || !/^sb_publishable_[\w-]+$/.test(publishableKey)) {
-          report('Enter the project URL ending in .supabase.co and the sb_publishable_ key.');
-          return;
-        }
-        localStorage.setItem(projectKey, JSON.stringify({ url, publishableKey }));
-        global.location.reload();
-      };
+    toggle.onclick = () => {
+      const show = password.type === 'password';
+      password.type = show ? 'text' : 'password';
+      toggle.setAttribute('aria-pressed', String(show));
+      toggle.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    };
+
+    let cloud;
+    try {
+      cloud = global.GamCloud.connect(global.GAM_SUPABASE);
+      if (!cloud) throw new Error('Missing project');
+    } catch {
+      report('Sign-in is unavailable. Please contact your administrator.');
       return null;
     }
-    forget.hidden = !useLocalConfig;
-    forget.onclick = () => {
-      localStorage.removeItem(projectKey);
-      global.location.reload();
-    };
-    let cloud;
-    let session;
-    let config;
+
+    let user;
     try {
-      config = useLocalConfig ? JSON.parse(localStorage.getItem(projectKey)) : defaults;
-      cloud = global.GamCloud.connect(config);
       const current = await cloud.auth.getSession();
       if (current.error) throw current.error;
-      session = current.data.session;
-    } catch (err) {
-      info.textContent = 'Could not configure Supabase. Local mode is active.';
-      report(err.message);
-      dialog.showModal();
-      return null;
+      if (current.data.session) {
+        // A cached session alone cannot unlock the workspace.
+        const verified = await cloud.auth.getUser();
+        if (verified.error || !verified.data.user) throw new Error('Session unavailable');
+        user = verified.data.user;
+      }
+    } catch {
+      report('Could not verify your session. Please sign in again.');
     }
 
-    if (!session) {
-      badge.textContent = 'Local · Sign in';
-      form.hidden = false;
-      info.textContent = 'Sign in to ' + new URL(config.url).hostname + '. Local drafts stay in this browser and are kept separate.';
-      form.onsubmit = async (event) => {
-        event.preventDefault();
-        const button = form.querySelector('button');
-        button.disabled = true;
-        report('');
-        try {
-          const { error } = await cloud.auth.signInWithPassword({
-            email: form.elements.email.value.trim(),
-            password: form.elements.password.value,
-          });
-          if (error) throw error;
-          global.location.reload();
-        } catch (err) {
-          report(err.message);
-          button.disabled = false;
-        } finally {
-          form.elements.password.value = '';
-        }
-      };
-      return null;
+    if (!user) {
+      cloud.newLogin = true;
+      user = await new Promise((resolve) => {
+        form.onsubmit = async (event) => {
+          event.preventDefault();
+          if (submit.disabled) return;
+          submit.disabled = true;
+          submit.textContent = 'Signing in…';
+          report('');
+          try {
+            const { data, error } = await cloud.auth.signInWithPassword({
+              email: form.elements.email.value.trim(),
+              password: password.value,
+            });
+            if (error || !data?.session || !data?.user) throw error || new Error();
+            resolve(data.user);
+          } catch (err) {
+            if (err.status === 429) {
+              report('Too many attempts. Please wait before trying again.');
+            } else if (err.status >= 400 && err.status < 500) {
+              report('Sign-in failed. Check your email and password or contact your administrator.');
+            } else {
+              report('Could not reach the sign-in service. Check your connection and try again.');
+            }
+            submit.disabled = false;
+            submit.textContent = 'Sign in';
+            password.focus();
+          } finally {
+            password.value = '';
+          }
+        };
+        submit.disabled = false;
+      });
     }
 
-    badge.textContent = 'Supabase';
-    forget.hidden = true;
-    badge.className = 'db-badge db-supabase';
-    badge.title = 'Manage Supabase account';
-    info.textContent = 'Signed in as ' + session.user.email +
-      '. Save changes to Records before signing out. Unsaved edits are kept only in this tab.';
-    signOut.hidden = false;
+    const template = document.getElementById('workspaceTemplate');
+    document.getElementById('loginPage').replaceWith(template.content);
+    template.remove();
+    document.title = 'Nexus GAM · Government Accounting Forms';
+
+    const dialog = document.getElementById('accountDialog');
+    const signOut = document.getElementById('signOutBtn');
+    document.getElementById('dbStatusBadge').onclick = () => dialog.showModal();
+    document.getElementById('closeAccount').onclick = () => dialog.close();
+    document.getElementById('accountInfo').textContent = 'Signed in as ' + user.email +
+      '. Drafts and settings are saved to Supabase. Use Save to DB to add a record.';
+
+    function lock() {
+      if (cloud.signedOut) return;
+      cloud.signedOut = true;
+      document.body.replaceChildren();
+      global.location.reload();
+    }
+
     signOut.onclick = async () => {
       signOut.disabled = true;
       try {
+        if (cloud.flush && !(await cloud.flush()) &&
+            !confirm('Some changes have not reached Supabase. Sign out and discard those changes?')) {
+          signOut.disabled = false;
+          return;
+        }
         const { error } = await cloud.auth.signOut({ scope: 'local' });
         if (error) throw error;
-      } catch (err) {
-        report(err.message);
+        lock();
+      } catch {
+        const message = document.getElementById('accountError');
+        message.textContent = 'Could not sign out. Check your connection and try again.';
+        message.hidden = false;
         signOut.disabled = false;
       }
     };
-    cloud.draftKey = 'gam_tab_' + session.user.id;
-    cloud.auth.onAuthStateChange((event) => {
-      if (event === 'SIGNED_OUT') {
-        cloud.signedOut = true;
-        sessionStorage.removeItem(cloud.draftKey);
-        global.location.reload();
+
+    let expiryTimer;
+    cloud.auth.onAuthStateChange((event, session) => {
+      clearTimeout(expiryTimer);
+      if (event === 'SIGNED_OUT' || !session || session.user.id !== user.id) {
+        lock();
+      } else if (session.expires_at) {
+        // Successful token refreshes reschedule the lock.
+        expiryTimer = setTimeout(lock, Math.max(0, session.expires_at * 1000 - Date.now()));
       }
+    });
+
+    // Revalidate when returning from the browser's back/forward cache.
+    global.addEventListener('pagehide', (event) => {
+      if (event.persisted) document.body.hidden = true;
+    });
+    global.addEventListener('pageshow', (event) => {
+      if (event.persisted) global.location.reload();
     });
     return cloud;
   }

@@ -16,17 +16,18 @@ Open `dist/index.html` in Chrome or serve the `dist` directory with a static web
 ## Connect a new project
 
 1. [Create a Supabase project](https://supabase.com/dashboard/new). Keep its database password private.
-2. In **SQL Editor → New query**, paste and run [the migration](supabase/migrations/202612130001_form_records.sql) once. It creates the table, indexes, update trigger, grants and row-level security policies. Keep the Data API enabled for the public schema.
+2. In **SQL Editor → New query**, run [the records migration](supabase/migrations/202612130001_form_records.sql) once, then [the workspace migration](supabase/migrations/202612130002_workspaces.sql). Keep the Data API enabled for the public schema.
 3. In **Authentication → Users → Add user**, create a confirmed email and password login for each person. Disable public sign-ups in Supabase Auth if access should be invitation-only.
-4. Copy the project URL and publishable key from the project's Connect panel. In the app, choose **Local · Connect**, enter these public values and click **Use project**. The browser remembers this project. Select **Local · Sign in** to enter the user login.
+4. Configure [js/config.js](js/config.js) with your project's URL and publishable key before building. Sign in with your Supabase Auth user on the first screen.
 5. Open a form, fill it in and choose **Save to DB → Save as New**. Reload and open **Records** to verify the saved form. Select the **Supabase** badge to sign out.
 
-To set one project for all visitors, fill in `url` and `publishableKey` in [js/config.js](js/config.js) before building. These values are public. Only use a [publishable key](https://supabase.com/docs/guides/getting-started/api-keys) or a legacy anon key in this file. Never include a database password, secret or service-role key in browser files.
+The project URL and [publishable key](https://supabase.com/docs/guides/getting-started/api-keys) are public. Never include a database password, secret or service-role key in browser files.
 
 ## Data and backups
 
-- Signed-out drafts stay in local browser storage. Anyone using the same browser profile can open them. Avoid local drafts on shared computers.
-- Each signed-in account has private records enforced by [row-level security](https://supabase.com/docs/guides/database/postgres/row-level-security). In-progress edits and the login session are kept in the current tab. Explicitly save or update records before signing out or closing the tab. A failed cloud write displays an error.
+- The app requires a verified Supabase login. Only the Auth session is kept in tab storage. The database enforces private access with [row-level security](https://supabase.com/docs/guides/database/postgres/row-level-security).
+- The app autosaves working forms, links, lock states, paper settings and auto-calculation preferences to `form_workspaces`. Wait for **Draft saved** before closing the tab. Click **Unsaved · Retry** if a write fails. If another device changed your draft, export your edits before reloading.
+- **Save to DB** and **Update** publish deliberate changes to your own saved records in `form_records`. Editing a draft leaves the last saved record intact. Drafts from previous local-only versions are not uploaded automatically.
 - Search runs on your account's records, refreshed on page load and when you open Records. Recently Deleted allows restoration or permanent deletion. Sample records are never automatically uploaded.
 - **Dashboard → Export** creates a JSON backup of the active records and working forms. Protect backup files as sensitive data. Review the backup before importing, especially local sample records.
 - To transfer records, export a dashboard backup from the previous app, sign in to the new app and use **Import**. A JSON array of MySQL `form_records` rows with `form_data` is also accepted when signed in. Import skips unsupported forms, deleted rows and repeated form/label pairs. It assigns new IDs and timestamps. Verify counts and totals before retiring the original database.

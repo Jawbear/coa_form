@@ -20,9 +20,16 @@ test('records are private and only trashed records can be purged', async (t) => 
     grant usage on schema auth to authenticated;
   `);
   await db.exec(await readFile('supabase/migrations/202612130001_form_records.sql', 'utf8'));
+  await db.exec(await readFile('supabase/migrations/202612130002_workspaces.sql', 'utf8'));
   await db.exec('set role anon');
   await assert.rejects(db.query('select * from form_records'), /permission denied/);
+  await assert.rejects(db.query('select * from form_workspaces'), /permission denied/);
   await db.exec(`set role authenticated; set request.jwt.claim.sub = '${a}'`);
+  await db.query(`insert into form_workspaces (draft) values ('{"autoCalc":true}')`);
+  const changeDraft = `update form_workspaces set draft = '{"autoCalc":false}' where revision = 1 returning revision`;
+  assert.equal((await db.query(changeDraft)).rows[0].revision, 2);
+  assert.equal((await db.query(changeDraft)).affectedRows, 0);
+  await assert.rejects(db.query(`update form_workspaces set owner_id = '${b}'`), /row-level security/);
   const insert = `insert into form_records (form_id, appendix, form_title, record_label, form_data)
     values ('appendix61', 'Appendix 61', 'Purchase Order', 'Test', '{"items":[{"quantity":5}]}') returning *`;
   const row = (await db.query(insert)).rows[0];
@@ -31,9 +38,13 @@ test('records are private and only trashed records can be purged', async (t) => 
   await assert.rejects(db.query(`update form_records set owner_id = '${b}'`), /row-level security/);
   assert.equal((await db.query('delete from form_records')).affectedRows, 0);
   await db.exec(`set request.jwt.claim.sub = '${b}'`);
+  assert.equal((await db.query('select * from form_workspaces')).rows.length, 0);
+  assert.equal((await db.query("update form_workspaces set draft = '{}'")).affectedRows, 0);
+  await db.query(`insert into form_workspaces (draft) values ('{"autoCalc":true}')`);
   assert.equal((await db.query('select * from form_records')).rows.length, 0);
   assert.equal((await db.query('update form_records set deleted_at = now()')).affectedRows, 0);
   await db.exec(`set request.jwt.claim.sub = '${a}'`);
+  assert.deepEqual((await db.query('select draft from form_workspaces')).rows, [{ draft: { autoCalc: false } }]);
   const trash = 'update form_records set deleted_at = now() returning updated_at';
   assert.ok((await db.query(trash)).rows[0].updated_at > row.updated_at);
   assert.equal((await db.query('update form_records set deleted_at = null')).affectedRows, 1);
