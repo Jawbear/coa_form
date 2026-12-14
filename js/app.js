@@ -383,51 +383,63 @@
   // Preview a click immediately without changing the saved row or the print copy.
   const pendingPayments = new Map();
 
+  const paymentIcons = {
+    Unpaid: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    Paid: '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.7 2.7L16 9"/>',
+  };
+
   function paymentButtons(record) {
-    const status = pendingPayments.get(record?.id)?.status || cloud.paymentStatus(record?.data);
-    const busy = pendingPayments.has(record?.id);
-    const label = record ? 'Payment status for record #' + record.id : 'Save the record to change payment status';
+    const status = pendingPayments.get(record.id)?.status || cloud.paymentStatus(record.data);
+    const busy = pendingPayments.has(record.id);
+    const label = record.id ? 'Payment status for record #' + record.id : 'Draft payment status';
     return '<div class="payment-buttons" role="group" aria-label="' + label +
-      '" aria-busy="' + busy + '" data-payment-id="' + (record?.id || '') + '">' +
+      '" aria-busy="' + busy + '" data-payment-id="' + (record.id || '') + '">' +
       ['Unpaid', 'Paid'].map(value =>
         '<button type="button" data-status="' + value + '" aria-pressed="' + (value === status) + '"' +
-        (!record || busy || value === status ? ' disabled' : '') + '>' + value + '</button>'
+        (busy ? ' disabled' : '') + '>' +
+        '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        paymentIcons[value] + '</svg>' + value + '</button>'
       ).join('') + '</div>';
   }
 
-  function syncPaymentControls() {
-    const form = appState.activeFormId;
-    const id = appState.loadedRecordByForm[form]?.id;
-    const record = appState.dbRecords.find(row => row.id === id && row.form_id === form);
-    const saving = pendingPayments.has(id);
+  function syncPaymentControls(record) {
+    const saving = pendingPayments.has(record?.id);
     els.printPdfBtn.disabled = saving;
-    els.formPayment.hidden = form === 'dashboard';
-    els.formPayment.innerHTML = els.formPayment.hidden ? '' :
-      '<span>' + (saving ? 'Saving payment…' : record ? 'Payment · #' + id : id ? 'Record unavailable' : 'Save to DB to set payment') +
-      '</span>' + (id && !record ? '' : paymentButtons(record));
+    els.formPayment.hidden = appState.activeFormId === 'dashboard';
+    if (els.formPayment.hidden) {
+      els.formPayment.replaceChildren();
+      return;
+    }
+    const detail = saving ? 'Saving…' : !record ? 'Unavailable' : record.id ? 'Record #' + record.id : 'Draft';
+    const focused = els.formPayment.querySelector('button:focus-visible')?.dataset.status;
+    els.formPayment.innerHTML = '<span class="payment-label">Payment<small>' + detail + '</small></span>' +
+      (record ? paymentButtons(record) : '');
+    if (focused) els.formPayment.querySelector('[data-status="' + focused + '"]')?.focus({ preventScroll: true });
   }
 
-  // A restored draft can have an old status. Only mark an active saved record.
+  // Saved records always use the database status, even if the workspace is stale.
   function syncPaidWatermark(sheet = els.paperSheet) {
     const form = appState.activeFormId;
     const id = appState.loadedRecordByForm[form]?.id;
-    const record = id && appState.dbRecords.find(row => row.id === id && row.form_id === form);
-    if (sheet === els.paperSheet) syncPaymentControls();
+    const record = id ? appState.dbRecords.find(row => row.id === id && row.form_id === form)
+      : { data: appState.statesByForm[form] };
+    if (sheet === els.paperSheet) syncPaymentControls(record);
     sheet.querySelector('.paid-watermark')?.remove();
     const pending = sheet === els.paperSheet && pendingPayments.get(id);
-    if (!record || (pending?.status || cloud.paymentStatus(record.data)) !== 'Paid') {
-      return;
+    if (!record || form === 'dashboard' || (pending?.status || cloud.paymentStatus(record.data)) !== 'Paid') return;
+    const paid = new Date(pending?.paidAt || cloud.paidAt(record) || '');
+    let code = 'DRAFT';
+    if (id) {
+      const created = record.created_at ? new Date(record.created_at) : paid;
+      const day = controlDate.format(created).replaceAll('-', '');
+      code = 'CTRL-' + form.replace(/^appendix/, '') + '-' + day + '-' + String(id).padStart(4, '0');
     }
-    const paid = new Date(pending?.paidAt || cloud.paidAt(record));
-    const created = record.created_at ? new Date(record.created_at) : paid;
-    const day = controlDate.format(created).replaceAll('-', '');
-    const code = 'CTRL-' + form.replace(/^appendix/, '') + '-' + day + '-' + String(id).padStart(4, '0');
     const stamp = document.createElement('span');
     stamp.className = 'paid-watermark';
     const title = document.createElement('strong');
     title.textContent = 'PAID';
     const meta = document.createElement('small');
-    meta.textContent = code + ' • ' + stampDate.format(paid);
+    meta.textContent = Number.isFinite(paid.getTime()) ? code + ' • ' + stampDate.format(paid) : code;
     stamp.append(title, meta);
     sheet.append(stamp);
   }
@@ -1145,9 +1157,12 @@
       def.recalculate(state);
     }
 
-    const res = await cloud.insert(cloud.record(def, { ...state, paymentStatus: 'Unpaid' }, label));
-    state.paymentStatus = 'Unpaid';
-    state.paidAt = null;
+    // Preserve an explicit draft choice, but never duplicate a saved payment on a copy.
+    const data = appState.loadedRecordByForm[def.id]?.id
+      ? { ...state, paymentStatus: 'Unpaid', paidAt: null } : state;
+    const res = await cloud.insert(cloud.record(def, data, label));
+    state.paymentStatus = cloud.paymentStatus(res.data);
+    state.paidAt = cloud.paidAt(res);
     applyDbChange(res);
     appState.loadedRecordByForm[def.id] = { id: res.id, label, ownerId: cloud.userId };
     syncLinkedRefs(def.id, state);
@@ -1912,8 +1927,17 @@
       const button = event.target.closest('button[data-status]');
       if (!button || button.disabled) return;
       const id = Number(button.closest('[data-payment-id]').dataset.paymentId);
-      const rec = appState.dbRecords.find(row => row.id === id);
       const next = button.dataset.status;
+      if (!id && event.currentTarget === els.formPayment && !appState.loadedRecordByForm[appState.activeFormId]?.id) {
+        const draft = getActiveState();
+        if (next === cloud.paymentStatus(draft)) return;
+        draft.paymentStatus = next;
+        draft.paidAt = next === 'Paid' ? new Date().toISOString() : null;
+        syncPaidWatermark();
+        persistStates();
+        return;
+      }
+      const rec = appState.dbRecords.find(row => row.id === id);
       if (!rec || pendingPayments.has(id) || next === cloud.paymentStatus(rec.data)) return;
       if (next === 'Unpaid' && !confirm('Mark #' + id + ' — ' + rec.record_label + ownerLabel(rec) + ' as Unpaid?')) return;
       const paidAt = next === 'Paid' ? new Date().toISOString() : null;
@@ -1996,10 +2020,16 @@
           Object.keys(appState.loadedRecordByForm).forEach((fid) => {
             if (appState.loadedRecordByForm[fid].id === id) {
               delete appState.loadedRecordByForm[fid];
+              const draft = appState.statesByForm[fid];
+              if (draft) {
+                draft.paymentStatus = 'Unpaid';
+                draft.paidAt = null;
+              }
             }
           });
           persistStates();
           updateSaveButtonLabel();
+          syncPaidWatermark();
           renderRecordsList();
           showToast('Moved record #' + id + ' to Recently Deleted.', 'ok');
         } catch (err) {

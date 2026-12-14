@@ -1685,42 +1685,92 @@ tr:hover .row-del-btn,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 16px;
   margin-left: auto;
-  padding: 5px 16px;
-  font-size: 12px;
-  color: #bcddcc;
+  padding: 7px 22px;
+}
+.payment-label {
+  display: grid;
+  gap: 2px;
+  color: #ecfff6;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+.payment-label small {
+  font-size: 11px;
+  font-weight: 500;
+  color: #a2ccba;
 }
 .payment-buttons {
   display: inline-flex;
-  gap: 3px;
-  padding: 2px;
-  border: 1px solid var(--sb-border);
-  border-radius: 10px;
-  background: #041810;
+  align-items: stretch;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #295441;
+  border-radius: 14px;
+  background: #041811;
+  box-shadow: inset 0 1px 3px #0003;
 }
 .payment-buttons button {
-  color: #b6cfc2;
+  --accent: #ffc761;
+  --ink: #392305;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 96px;
+  min-height: 38px;
+  padding: 5px 14px;
   border: 1px solid transparent;
-  border-radius: 7px;
-  padding: 6px 10px;
+  border-radius: 10px;
+  color: #d4ebdf;
   background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
   line-height: 1.25;
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 600;
   cursor: pointer;
+  transition: background-color .15s, color .15s, box-shadow .15s;
 }
-.payment-buttons button:hover:enabled { color: white; background: #204639; }
-.payment-buttons button:focus-visible { outline: 2px solid white; }
-.payment-buttons button:disabled { cursor: default; }
-.payment-buttons button[aria-pressed="true"]::before { content: "✓ "; }
-.payment-buttons [data-status="Paid"][aria-pressed="true"] { color: #adffdb; background: #085137; border-color: #208a65; }
-.payment-buttons [data-status="Unpaid"][aria-pressed="true"] { color: #ffdf97; background: #493314; border-color: #956e2c; }
-.payment-buttons[aria-busy="true"] { opacity: .7; cursor: wait; }
-@media (max-width: 560px) {
-  #formPayment:not([hidden]) { width: 100%; padding-inline: 12px; }
+.payment-buttons [data-status="Paid"] {
+  --accent: #49e2a4;
+  --ink: #043021;
+}
+.payment-buttons svg { flex: none; color: var(--accent); pointer-events: none; }
+.payment-buttons button[aria-pressed="true"] {
+  background-color: var(--accent);
+  color: var(--ink);
+  box-shadow: inset 0 1px 0 #ffffff70, 0 2px 6px #0004;
+}
+.payment-buttons button[aria-pressed="true"] svg { color: inherit; }
+.payment-buttons button[aria-pressed="false"]:hover:enabled {
+  background-color: #153a2d;
+  color: var(--accent);
+}
+.payment-buttons button:focus-visible { outline: 2px solid white; outline-offset: 1px; }
+.payment-buttons button:active:enabled { box-shadow: inset 0 2px 5px #0003; }
+.payment-buttons[aria-busy="true"] { opacity: .75; }
+.payment-buttons button:disabled { cursor: wait; }
+.draft-actions { align-items: center; }
+.draft-actions .payment-buttons { padding: 3px; border-radius: 11px; }
+.draft-actions .payment-buttons button {
+  min-height: 32px;
+  min-width: 72px;
+  padding-inline: 8px;
+  font-size: 12px;
+  gap: 4px;
+  border-radius: 8px;
+}
+.draft-actions .payment-buttons svg { width: 16px; height: 16px; }
+@media (max-width: 640px) {
+  #formPayment:not([hidden]) { width: 100%; padding: 6px 12px; gap: 8px; }
+  #formPayment .payment-buttons button { min-height: 42px; min-width: 88px; padding-inline: 10px; }
   .draft-actions .payment-buttons { margin-right: auto; }
+}
+@media (max-width: 380px) {
+  .draft-actions .payment-buttons { width: 100%; }
+  .draft-actions .payment-buttons button { flex: 1; min-height: 40px; }
 }
 .draft-item > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .draft-actions { flex-wrap: wrap; max-width: 100%; }

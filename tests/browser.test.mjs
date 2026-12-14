@@ -95,7 +95,10 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
           if (!saved) return route.fulfill({ status: 403, json: { message: 'Payment write rejected' } });
         }
       }
-      row = { id: 1, owner_id: user.id, created_at: '2026-12-13T16:01:00Z', ...row, updated_at: new Date().toISOString(), ...fields, data: form_data || row?.data };
+      const base = method === 'PATCH' ? row : {
+        id: (row?.id || 0) + 1, owner_id: user.id, created_at: '2026-12-13T16:01:00Z',
+      };
+      row = { ...base, updated_at: new Date().toISOString(), ...fields, data: form_data || base.data };
     }
     if (method === 'DELETE') {
       assert.equal(searchParams.get('deleted_at'), 'not.is.null');
@@ -182,7 +185,12 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   await page.fill('[data-path="items.0.quantity"]', '2');
   await page.fill('[data-path="items.0.unitCost"]', '4000');
   const formButtons = '#formPayment .payment-buttons';
-  assert.ok(await page.isDisabled(formButtons + ' [data-status="Paid"]'));
+  assert.ok(await page.isEnabled(formButtons + ' [data-status="Paid"]'));
+  await click(formButtons + ' [data-status="Paid"]');
+  await wait('#paperSheet > .paid-watermark');
+  await click(formButtons + ' [data-status="Unpaid"]');
+  assert.equal(await page.locator('#paperSheet > .paid-watermark').count(), 0);
+  assert.equal(await page.textContent('#recordsCount'), '0');
   await click('#saveRecordBtn');
   await page.fill('#recordLabelInput', 'First record');
   await click('#saveNewRecordBtn');
@@ -356,7 +364,7 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   await click('#closeRecordsModalBtn');
   // Check the actual table bounds, since counting pages alone would also
   // accept a half-empty page or a clipped signature block.
-  async function printOnePage(label, paid = false) {
+  async function printOnePage(label, paid = false, meta = paidMeta) {
     await page.evaluate(() => {
       window.addEventListener('beforeprint', () => {
         const sheet = document.querySelector('.print-copy');
@@ -368,7 +376,7 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
     });
     const pdf = (await page.pdf({ preferCSSPageSize: true })).toString('latin1');
     assert.equal(pdf.match(/\/Type \/Page\b/g)?.length, 1, label);
-    assert.deepEqual(await page.evaluate(() => window.printMarks), paid ? ['PAID' + paidMeta] : [], label);
+    assert.deepEqual(await page.evaluate(() => window.printMarks), paid ? ['PAID' + meta] : [], label);
     const gaps = await page.evaluate(() => window.printGaps);
     assert.ok(gaps.every(gap => gap >= -1 && gap < 3), label + ' print gaps in px: ' + gaps);
     assert.equal(await page.locator('.print-copy').count(), 0);
@@ -400,6 +408,39 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
       assert.equal(await page.inputValue('[data-path="items.54.description"]'), 'Office supplies');
     }
   }
+  // An unsaved General Ledger can be marked and printed before it has a control number.
+  await click('#formNav [data-form-id="appendix5"]');
+  const draftDialogs = dialogs.length;
+  await page.setViewportSize({ width: 320, height: 740 });
+  await click(formButtons + ' [data-status="Paid"]');
+  assert.equal(dialogs.length, draftDialogs);
+  const draftMeta = await page.textContent(stamp + ' small');
+  assert.match(draftMeta, /^DRAFT • /);
+  await wait('#saveIndicator:has-text("Draft saved")');
+  const draftPaidAt = workspace.draft.statesByForm.appendix5.paidAt;
+  assert.ok(Number.isFinite(Date.parse(draftPaidAt)));
+  assert.equal(workspace.draft.statesByForm.appendix5.paymentStatus, 'Paid');
+  const panel = await page.locator(formButtons).boundingBox();
+  assert.ok(panel.x >= 0 && panel.x + panel.width <= 320);
+  await page.reload();
+  await wait(stamp);
+  assert.equal(await page.textContent(stamp + ' small'), draftMeta);
+  await page.setViewportSize({width: 1440, height: 960});
+  await printOnePage('Paid ledger draft', true, draftMeta);
+  await click(formButtons + ' [data-status="Unpaid"]');
+  assert.equal(await page.locator(stamp).count(), 0);
+  await click(formButtons + ' [data-status="Paid"]');
+  await wait('#saveIndicator:has-text("Draft saved")');
+  const clickedAt = workspace.draft.statesByForm.appendix5.paidAt;
+  await click('#saveRecordBtn');
+  await page.fill('#recordLabelInput', 'Ledger draft');
+  await click('#saveNewRecordBtn');
+  await wait('#recordsList [data-load-db="3"]');
+  assert.equal(row.data.paymentStatus, 'Paid');
+  assert.equal(row.data.paidAt, clickedAt);
+  assert.match(await page.textContent(stamp + ' small'), /^CTRL-5-/);
+  await click('#closeRecordsModalBtn');
+  await click('#formNav [data-form-id="appendix61"]');
   await page.fill('[data-path="poNo"]', 'LAST-EDIT');
   await click('#logoutBtn');
   await wait('#loginSubmit:enabled');
