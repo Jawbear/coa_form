@@ -1674,8 +1674,54 @@ tr:hover .row-del-btn,
 }
 .payment-status.is-paid { color: #99f6c7; background: #084a36; border-color: #208a65; }
 .payment-status.is-unpaid { color: #ffda87; background: #412e13; border-color: #856329; }
-select.payment-status { cursor: pointer; }
-select.payment-status:disabled { opacity: .65; cursor: wait; }
+.form-summary {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  background: #08251b;
+}
+.form-summary .status-bar { flex: 1 1 250px; padding: 7px 16px; }
+#formPayment:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-left: auto;
+  padding: 5px 16px;
+  font-size: 12px;
+  color: #bcddcc;
+}
+.payment-buttons {
+  display: inline-flex;
+  gap: 3px;
+  padding: 2px;
+  border: 1px solid var(--sb-border);
+  border-radius: 10px;
+  background: #041810;
+}
+.payment-buttons button {
+  color: #b6cfc2;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 6px 10px;
+  background: transparent;
+  line-height: 1.25;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.payment-buttons button:hover:enabled { color: white; background: #204639; }
+.payment-buttons button:focus-visible { outline: 2px solid white; }
+.payment-buttons button:disabled { cursor: default; }
+.payment-buttons button[aria-pressed="true"]::before { content: "✓ "; }
+.payment-buttons [data-status="Paid"][aria-pressed="true"] { color: #adffdb; background: #085137; border-color: #208a65; }
+.payment-buttons [data-status="Unpaid"][aria-pressed="true"] { color: #ffdf97; background: #493314; border-color: #956e2c; }
+.payment-buttons[aria-busy="true"] { opacity: .7; cursor: wait; }
+@media (max-width: 560px) {
+  #formPayment:not([hidden]) { width: 100%; padding-inline: 12px; }
+  .draft-actions .payment-buttons { margin-right: auto; }
+}
 .draft-item > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .draft-actions { flex-wrap: wrap; max-width: 100%; }
 

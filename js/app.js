@@ -38,6 +38,7 @@
     unlockEditBtn: document.getElementById('unlockEditBtn'),
     printPdfBtn: document.getElementById('printPdfBtn'),
     statusBar: document.getElementById('statusBar'),
+    formPayment: document.getElementById('formPayment'),
     toastBanner: document.getElementById('toastBanner'),
     paperSheet: document.getElementById('paperSheet'),
     formContainer: document.getElementById('formContainer'),
@@ -379,11 +380,36 @@
     timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit',
   });
 
+  const pendingPayments = new Set();
+
+  function paymentButtons(record) {
+    const status = cloud.paymentStatus(record?.data);
+    const busy = pendingPayments.has(record?.id);
+    const label = record ? 'Payment status for record #' + record.id : 'Save the record to change payment status';
+    return '<div class="payment-buttons" role="group" aria-label="' + label +
+      '" aria-busy="' + busy + '" data-payment-id="' + (record?.id || '') + '">' +
+      ['Unpaid', 'Paid'].map(value =>
+        '<button type="button" data-status="' + value + '" aria-pressed="' + (value === status) + '"' +
+        (!record || busy || value === status ? ' disabled' : '') + '>' + value + '</button>'
+      ).join('') + '</div>';
+  }
+
+  function syncPaymentControls() {
+    const form = appState.activeFormId;
+    const id = appState.loadedRecordByForm[form]?.id;
+    const record = appState.dbRecords.find(row => row.id === id && row.form_id === form);
+    els.formPayment.hidden = form === 'dashboard';
+    els.formPayment.innerHTML = els.formPayment.hidden ? '' :
+      '<span>' + (record ? 'Payment · #' + id : id ? 'Record unavailable' : 'Save to DB to set payment') +
+      '</span>' + (id && !record ? '' : paymentButtons(record));
+  }
+
   // A restored draft can have an old status. Only mark an active saved record.
   function syncPaidWatermark(sheet = els.paperSheet) {
     const form = appState.activeFormId;
     const id = appState.loadedRecordByForm[form]?.id;
     const record = id && appState.dbRecords.find(row => row.id === id && row.form_id === form);
+    if (sheet === els.paperSheet) syncPaymentControls();
     sheet.querySelector('.paid-watermark')?.remove();
     if (!record || cloud.paymentStatus(record.data) !== 'Paid') {
       return;
@@ -1191,7 +1217,6 @@
     }
     els.recordsList.innerHTML = list
       .map((rec) => {
-        const status = cloud.paymentStatus(rec.data);
         const amtNum = Number(rec.total_amount || 0);
         const amtText = amtNum > 0 ? ' &bull; ₱' + amtNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
         return (
@@ -1206,10 +1231,7 @@
           '</div>' +
           '</div>' +
           '<div class="draft-actions">' +
-          '<select class="payment-status is-' + status.toLowerCase() + '" data-payment-id="' + rec.id +
-          '" aria-label="Payment status for record #' + rec.id + '">' +
-          '<option' + (status === 'Paid' ? ' selected' : '') + '>Paid</option>' +
-          '<option' + (status === 'Unpaid' ? ' selected' : '') + '>Unpaid</option></select>' +
+          paymentButtons(rec) +
           '<button type="button" class="btn btn-secondary btn-sm" data-load-db="' + rec.id + '">Load</button>' +
           '<button type="button" class="btn btn-danger-outline btn-sm" data-del-db="' + rec.id + '">Delete</button>' +
           '</div>' +
@@ -1879,15 +1901,20 @@
 
     els.ownerFilter.addEventListener('change', renderRecordsList);
     els.paymentFilter.addEventListener('change', renderRecordsList);
-    els.recordsList.addEventListener('change', async event => {
-      const select = event.target.closest('[data-payment-id]');
-      if (!select) return;
-      const rec = appState.dbRecords.find(row => row.id === Number(select.dataset.paymentId));
-      if (!rec) return;
-      const next = select.value;
-      select.value = cloud.paymentStatus(rec.data);
-      if (!confirm('Mark #' + rec.id + ' — ' + rec.record_label + ownerLabel(rec) + ' as ' + next + '?')) return;
-      select.disabled = true;
+    els.formPayment.addEventListener('click', changePayment);
+    els.recordsList.addEventListener('click', changePayment);
+
+    async function changePayment(event) {
+      const button = event.target.closest('button[data-status]');
+      if (!button || button.disabled) return;
+      const id = Number(button.closest('[data-payment-id]').dataset.paymentId);
+      const rec = appState.dbRecords.find(row => row.id === id);
+      const next = button.dataset.status;
+      if (!rec || pendingPayments.has(id) || next === cloud.paymentStatus(rec.data)) return;
+      if (!confirm('Mark #' + id + ' — ' + rec.record_label + ownerLabel(rec) + ' as ' + next + '?')) return;
+      pendingPayments.add(id);
+      syncPaymentControls();
+      if (!els.recordsModal.hidden) renderRecordsList();
       try {
         const updated = await cloud.setPaymentStatus(rec, next);
         applyDbChange(updated);
@@ -1901,9 +1928,12 @@
       } catch (error) {
         await fetchDbRecords().catch(() => {});
         showToast('Payment status not saved. ' + error.message, 'error');
+      } finally {
+        pendingPayments.delete(id);
+        syncPaymentControls();
+        if (!els.recordsModal.hidden) renderRecordsList();
       }
-      renderRecordsList();
-    });
+    }
     els.recordsFilterSelect.addEventListener('change', () => {
       renderRecordsList();
     });

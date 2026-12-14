@@ -41,7 +41,7 @@ Check that the query returned the expected UID. Sign in to the portal and open *
 
 ## Data and backups
 
-- Payment status is tracked per saved record. New records and older records with no status start as **Unpaid**. Open **Records**, choose **Paid** or **Unpaid** beside the record and confirm. This updates `form_records.form_data.paymentStatus` in Supabase without sending money. Paid records show a **PAID** watermark on screen and in new prints and PDFs. Changing back to **Unpaid** removes it from the form and future prints.
+- Payment status is tracked per saved record. New records and older records with no status start as **Unpaid**. Choose **Paid** or **Unpaid** above the saved form or beside the entry in **Records**, then confirm. The check mark shows the saved status. This updates `form_records.form_data.paymentStatus` in Supabase without sending money. Paid records show a **PAID** watermark on screen and in new prints and PDFs. Changing back to **Unpaid** removes it from the form and future prints.
 - The **Paid** and **Unpaid** dashboard counts open filtered lists. They include active records visible to the signed-in account and exclude recently deleted records. Linked requests, orders and vouchers each have their own status.
 - The app requires a verified Supabase login. Only the Auth session is kept in tab storage. The database enforces private access with [row-level security](https://supabase.com/docs/guides/database/postgres/row-level-security).
 - The app autosaves working forms, links, lock states, paper settings and auto-calculation preferences to `form_workspaces`. Wait for **Draft saved** before closing the tab. Click **Unsaved · Retry** if a write fails. If another device changed your draft, export your edits before reloading.
