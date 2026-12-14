@@ -11,7 +11,12 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   page.setDefaultTimeout(5000);
   const errors = [];
   page.on('pageerror', (err) => errors.push(err.message));
-  page.on('dialog', (dialog) => dialog.accept());
+  const dialogs = [];
+  page.on('dialog', (dialog) => {
+    dialogs.push(dialog.message());
+    return dialog.accept();
+  });
+  let pendingWrite;
 
   // No credentials or external requests. Exercise the bundled SDK against fixture responses.
   const user = { id: '00000000-0000-4000-8000-000000000001', email: 'tester@example.test' };
@@ -85,6 +90,10 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
       if (form_data && method === 'PATCH') {
         assert.equal(searchParams.get('updated_at'), 'eq.' + row.updated_at);
         assert.equal(searchParams.get('deleted_at'), 'is.null');
+        if (pendingWrite) {
+          const saved = await pendingWrite.promise;
+          if (!saved) return route.fulfill({ status: 403, json: { message: 'Payment write rejected' } });
+        }
       }
       row = { id: 1, owner_id: user.id, created_at: '2026-12-13T16:01:00Z', ...row, updated_at: new Date().toISOString(), ...fields, data: form_data || row?.data };
     }
@@ -185,8 +194,10 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   assert.equal(await page.locator(stamp).count(), 0);
   const payment = '#recordsList [data-payment-id="1"]';
   assert.deepEqual(await page.locator(payment + ' button').allTextContents(), ['Unpaid', 'Paid']);
+  const dialogCount = dialogs.length;
   await click(payment + ' [data-status="Paid"]');
-  await wait(payment + ' [data-status="Paid"][aria-pressed="true"]');
+  assert.equal(dialogs.length, dialogCount);
+  await wait(payment + '[aria-busy="false"] [data-status="Paid"][aria-pressed="true"]');
   assert.equal(await page.textContent(stamp + ' strong'), 'PAID');
   const paidMeta = await page.textContent(stamp + ' small');
   assert.match(paidMeta, /^CTRL-61-20261214-0001 • .+ [AP]M$/);
@@ -228,7 +239,7 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   await wait('[data-payment-filter="Paid"] .dash-stat-value:has-text("1")');
   assert.equal(await page.locator(stamp).count(), 0);
   await click('[data-payment-filter="Paid"]');
-  await wait(payment + ' [data-status="Paid"][aria-pressed="true"]');
+  await wait(payment + '[aria-busy="false"] [data-status="Paid"][aria-pressed="true"]');
   assert.equal(await page.inputValue('#paymentFilter'), 'Paid');
   await click('#closeRecordsModalBtn');
   const download = page.waitForEvent('download');
@@ -246,25 +257,42 @@ test('sign in, save, update, search, reload, restore, purge and sign out', async
   await click('[data-restore-db]');
   await wait('#recordsList .empty-state');
   await click('#deletedRecordsBtn');
-  await wait(payment + ' [data-status="Paid"][aria-pressed="true"]');
+  await wait(payment + '[aria-busy="false"] [data-status="Paid"][aria-pressed="true"]');
   await click('[data-load-db]');
   await wait(stamp);
   await click('#recordsBtn');
-  await wait(payment + ' [data-status="Paid"][aria-pressed="true"]');
+  await wait(payment + '[aria-busy="false"] [data-status="Paid"][aria-pressed="true"]');
   await click(payment + ' [data-status="Unpaid"]');
-  await wait(payment + ' [data-status="Unpaid"][aria-pressed="true"]');
+  await wait(payment + '[aria-busy="false"] [data-status="Unpaid"][aria-pressed="true"]');
   assert.equal(row.data.paymentStatus, 'Unpaid');
   assert.equal(row.data.paidAt, null);
   assert.equal(await page.locator(stamp).count(), 0);
   await click('#closeRecordsModalBtn');
   await page.fill('[data-path="supplier"]', 'Draft before toggle');
-  await click(formButtons + ' [data-status="Paid"]');
-  await wait(stamp);
+  const beforePaid = dialogs.length;
+  for (const succeeds of [false, true]) {
+    pendingWrite = Promise.withResolvers();
+    await click(formButtons + ' [data-status="Paid"]');
+    assert.equal(dialogs.length, beforePaid);
+    assert.equal(await page.textContent(stamp + ' strong'), 'PAID');
+    assert.ok(await page.isDisabled('#printPdfBtn'));
+    assert.equal(row.data.paymentStatus, 'Unpaid');
+    pendingWrite.resolve(succeeds);
+    await wait(formButtons + '[aria-busy="false"]');
+    pendingWrite = null;
+    if (!succeeds) {
+      await wait('#toastBanner:has-text("Payment status not saved")');
+      assert.equal(await page.locator(stamp).count(), 0);
+      assert.ok(await page.isEnabled('#printPdfBtn'));
+    }
+  }
   assert.equal(row.data.paymentStatus, 'Paid');
+  assert.ok(await page.isEnabled('#printPdfBtn'));
+  await wait(stamp);
   assert.equal(row.data.supplier, 'Fixture supplier');
   assert.equal(await page.inputValue('[data-path="supplier"]'), 'Draft before toggle');
   await click(formButtons + ' [data-status="Unpaid"]');
-  await wait(formButtons + ' [data-status="Unpaid"][aria-pressed="true"]');
+  await wait(formButtons + '[aria-busy="false"] [data-status="Unpaid"][aria-pressed="true"]');
   assert.equal(row.data.paymentStatus, 'Unpaid');
   assert.equal(row.data.paidAt, null);
   await printOnePage('unpaid purchase order');

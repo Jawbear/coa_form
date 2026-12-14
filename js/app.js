@@ -380,10 +380,11 @@
     timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit',
   });
 
-  const pendingPayments = new Set();
+  // Preview a click immediately without changing the saved row or the print copy.
+  const pendingPayments = new Map();
 
   function paymentButtons(record) {
-    const status = cloud.paymentStatus(record?.data);
+    const status = pendingPayments.get(record?.id)?.status || cloud.paymentStatus(record?.data);
     const busy = pendingPayments.has(record?.id);
     const label = record ? 'Payment status for record #' + record.id : 'Save the record to change payment status';
     return '<div class="payment-buttons" role="group" aria-label="' + label +
@@ -398,9 +399,11 @@
     const form = appState.activeFormId;
     const id = appState.loadedRecordByForm[form]?.id;
     const record = appState.dbRecords.find(row => row.id === id && row.form_id === form);
+    const saving = pendingPayments.has(id);
+    els.printPdfBtn.disabled = saving;
     els.formPayment.hidden = form === 'dashboard';
     els.formPayment.innerHTML = els.formPayment.hidden ? '' :
-      '<span>' + (record ? 'Payment · #' + id : id ? 'Record unavailable' : 'Save to DB to set payment') +
+      '<span>' + (saving ? 'Saving payment…' : record ? 'Payment · #' + id : id ? 'Record unavailable' : 'Save to DB to set payment') +
       '</span>' + (id && !record ? '' : paymentButtons(record));
   }
 
@@ -411,10 +414,11 @@
     const record = id && appState.dbRecords.find(row => row.id === id && row.form_id === form);
     if (sheet === els.paperSheet) syncPaymentControls();
     sheet.querySelector('.paid-watermark')?.remove();
-    if (!record || cloud.paymentStatus(record.data) !== 'Paid') {
+    const pending = sheet === els.paperSheet && pendingPayments.get(id);
+    if (!record || (pending?.status || cloud.paymentStatus(record.data)) !== 'Paid') {
       return;
     }
-    const paid = new Date(cloud.paidAt(record));
+    const paid = new Date(pending?.paidAt || cloud.paidAt(record));
     const created = record.created_at ? new Date(record.created_at) : paid;
     const day = controlDate.format(created).replaceAll('-', '');
     const code = 'CTRL-' + form.replace(/^appendix/, '') + '-' + day + '-' + String(id).padStart(4, '0');
@@ -1911,12 +1915,13 @@
       const rec = appState.dbRecords.find(row => row.id === id);
       const next = button.dataset.status;
       if (!rec || pendingPayments.has(id) || next === cloud.paymentStatus(rec.data)) return;
-      if (!confirm('Mark #' + id + ' — ' + rec.record_label + ownerLabel(rec) + ' as ' + next + '?')) return;
-      pendingPayments.add(id);
-      syncPaymentControls();
+      if (next === 'Unpaid' && !confirm('Mark #' + id + ' — ' + rec.record_label + ownerLabel(rec) + ' as Unpaid?')) return;
+      const paidAt = next === 'Paid' ? new Date().toISOString() : null;
+      pendingPayments.set(id, { status: next, paidAt });
+      syncPaidWatermark();
       if (!els.recordsModal.hidden) renderRecordsList();
       try {
-        const updated = await cloud.setPaymentStatus(rec, next);
+        const updated = await cloud.setPaymentStatus(rec, next, paidAt);
         applyDbChange(updated);
         const form = updated.form_id;
         if (appState.loadedRecordByForm[form]?.id === updated.id && appState.statesByForm[form]) {
@@ -1926,11 +1931,13 @@
         }
         showToast('Record #' + updated.id + ' marked ' + next + '.', 'ok');
       } catch (error) {
-        await fetchDbRecords().catch(() => {});
         showToast('Payment status not saved. ' + error.message, 'error');
+        fetchDbRecords().then(() => {
+          if (!els.recordsModal.hidden) renderRecordsList();
+        }).catch(() => {});
       } finally {
         pendingPayments.delete(id);
-        syncPaymentControls();
+        syncPaidWatermark();
         if (!els.recordsModal.hidden) renderRecordsList();
       }
     }

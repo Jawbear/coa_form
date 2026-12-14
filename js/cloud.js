@@ -127,12 +127,12 @@
         Object.assign(row.form_data, paymentFields(current.data, current.updated_at));
         return updateCurrent(current, row);
       },
-      async setPaymentStatus(record, status) {
+      async setPaymentStatus(record, status, clickedAt) {
         if (status !== 'Paid' && status !== 'Unpaid') throw new Error('Invalid payment status.');
         // Fetch the saved JSON because linked fields in the open draft may have changed.
         const current = await load(record.id);
         if (current.updated_at !== record.updated_at) throw new Error('The record changed. Check it again.');
-        const paidAt = status === 'Paid' ? new Date().toISOString() : null;
+        const paidAt = status === 'Paid' ? clickedAt || new Date().toISOString() : null;
         return updateCurrent(current, { form_data: { ...current.data, paymentStatus: status, paidAt } });
       },
       trash: id => setDeleted(id, new Date().toISOString()),
